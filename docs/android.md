@@ -1,18 +1,51 @@
 # Voyager for Android
 
-The preview runs on Android 9 (API 28) or later on ARM64 and x86-64. Its package ID is `com.ravenridge.voyager.preview`. It cannot create a wallet, import a seed, request a live balance or sign a transaction.
+The preview runs on Android 9 (API 28) or later on ARM64 and x86-64. Its package ID is `com.ravenridge.voyager.preview`. It keeps public addresses and balances you add. It cannot create a wallet, import a seed, look up a balance or sign a transaction.
+
+The app has no Internet permission, so it cannot check a balance itself. A balance comes from a file that `voyager snapshot` writes on a computer. The app says so on the pages where someone would look for a refresh.
 
 ## Try the interface
 
-Start with the six offline networks. Switch networks, hide amounts and confirm that the numeric amounts disappear from the accessibility tree. Select **Open snapshot** and choose a local UTF-8 JSON or text file of at most 4,096 bytes. This synthetic Bitcoin example represents one satoshi.
+Use synthetic data. The app opens on your accounts. **Try the sample wallet** on the first screen and below the list leads to the sample wallet. **My accounts** or the system's back leads out of it.
 
-```json
-{"version":1,"chain":"bitcoin","observed_at":1700000000,"balances":[{"symbol":"BTC","amount":"0.00000001"}]}
-```
+1. Select **Add account** and paste `0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed`, a test address from [ERC-55](https://eips.ethereum.org/EIPS/eip-55). The address works on Ethereum and Base, so the app asks which one. Change one letter's case. The app says **Check the address. It may be mistyped or cut off.** Paste eight or more words. The field is cleared and stays closed until you select it again. NEAR works with names that end in `.near` or `.tg` only, because a 64-character account ID cannot be told apart from a private key and is cleared.
+2. Add the address on Ethereum, then again. The second attempt is refused. The same address on Base is a separate account.
+3. Return to the list, select **Balance file** and choose a local UTF-8 JSON or text file of at most 4,096 bytes. This synthetic Bitcoin example represents one satoshi.
 
-Expect **Imported snapshot**, **0.00000001 BTC** and **Nov 14, 2023, 22:13:20 UTC**. The file supplies the timestamp. Imported mode hides the demo networks. Try an invalid file and a 4,097-byte file. Each should show an error and keep the previous snapshot intact. **Return to demo** clears the import. The activity saves only the selected network and amount visibility from the portfolio state. Recreating it clears imported balances.
+   ```json
+   {"version":1,"chain":"bitcoin","observed_at":1700000000,"balances":[{"symbol":"BTC","amount":"0.00000001"}]}
+   ```
 
-The [Compose UI](../android/app/src/main/java/com/ravenridge/voyager/MainActivity.kt) reads a user-selected content URI on an I/O dispatcher. The application requests local files, has no Internet permission and retains no file access grant. A provider may return arbitrary data. The [JNI layer](../crates/android-jni/src/lib.rs) checks the envelope, timestamp and exact decimal strings using the shared Rust rules. An accepted snapshot does not authenticate the provider, account, freshness or ownership.
+   Expect **Bitcoin balance**, **0.00000001 BTC** and **14 Nov 2023 at 22:13 UTC**. The file supplies the time and has no address. Add it as a new account. With a Bitcoin account already saved, the app also offers to update that one.
+4. Try an invalid file, a 4,097-byte file and, from an account's own page, a file for another network. Each shows an error and changes nothing. Then open a file that is older than the balance an account already has. The app shows both with their dates and asks which one to keep. It also asks before a file whose date is in the future replaces a balance with a real date.
+5. The total adds up each coin exactly, says how many accounts it includes and gives the date of the oldest balance, leaving out dates in the future. An account without a balance is left out and never counted as zero. **Coins** lists the coins, and each one opens to show the accounts it is in. With accounts on several networks, the list can be limited to one. The total above it still covers all of them.
+6. Select **Receive**. Each account with an address has a button to copy it and one for its QR code.
+7. Select the name on an account's page to go straight to another account.
+8. Select **Hide amounts** and confirm that the balances also disappear from the accessibility tree. They stay hidden after a restart by the system. The sample wallet has a setting of its own and starts with amounts shown. If they are hidden there, **Send** asks before it shows them again.
+9. Rotate the phone or let Android close the app in the background. The open page, the open sheet and typed text return. Text that was cleared as a possible secret is never saved.
+10. In the sample wallet, select **Send**. This is a fee calculator with made-up accounts, amounts and prices. Nothing is signed or sent. **Lookalike** fills in an address that resembles the example address. The review stays closed until you confirm that exact address.
+
+## Stored accounts
+
+Names, networks, public addresses and the last balance of each account are kept as JSON in `accounts.json` in the app's private [no-backup directory](https://developer.android.com/reference/android/content/Context#getNoBackupFilesDir()). The app does not encrypt this file itself. It holds up to 100 accounts. A balance stays with its account until another file replaces it or you remove the account. If that file is older, the app asks first. A date more than a day ahead of the phone's clock is in the future. The app says so next to the balance and never treats that file as the newer one. Unless amounts are hidden, balances can be seen in screenshots and in the list of recent apps.
+
+The app writes a temporary file, syncs it and renames it over the old one. It shows a change only after it was saved. Each read treats the file as untrusted. The shared Rust rules check every address and balance again, and the app limits the size, number and names of accounts. The same checks run before anything is saved. If a check fails while reading, the app says that the accounts cannot be read, leaves the file unchanged and offers to try again or forget it.
+
+**Remove account** deletes one account. **Forget everything** deletes the file. Both ask first. Clearing the app's storage in Android settings or uninstalling the app also deletes it. None of this moves money.
+
+## Implementation
+
+The [Compose interface](../android/app/src/main/java/com/ravenridge/voyager/WalletApp.kt) reads a user-selected content URI on an I/O dispatcher. The application requests local files and retains no file access grant. A provider may return arbitrary data or never answer. After 15 seconds the app stops waiting and ignores what comes later. The [JNI layer](../crates/android-jni/src/lib.rs) checks the envelope, timestamp and exact decimal strings using the shared Rust rules. It also checks addresses and calculates sums, fees and QR codes. An accepted snapshot does not authenticate the provider, account, freshness or ownership.
+
+Other apps can start this one, but nothing they send along is used. What Android keeps while the app is closed is limited in size when it comes back, and a balance in it is checked like a file.
+
+When a page opens, the blue header moves to its new height and the large planet in its corner becomes the planet of the account, or leaves. Rows make room for what is added or opened, and sheets fade in. Only the one for a balance file comes up from below. The system setting **Remove animations** turns all of this off.
+
+Address and amount fields ask the keyboard not to learn or suggest text. A keyboard may ignore that. **Copy** puts the address on the system clipboard.
+
+[Look.kt](../android/app/src/main/java/com/ravenridge/voyager/Look.kt) holds the colors, type, sizes and the pieces every page is made of. [Planet.kt](../android/app/src/main/java/com/ravenridge/voyager/Planet.kt) draws what the shared Rust code engraves. [Sheet.kt](../android/app/src/main/java/com/ravenridge/voyager/Sheet.kt) is the bottom sheet. [Motion.kt](../android/app/src/main/java/com/ravenridge/voyager/Motion.kt) holds the clock that all movements share and how long each takes. [Travel.kt](../android/app/src/main/java/com/ravenridge/voyager/Travel.kt) is the change from one page to another, with the distances only that needs. The typeface is Schibsted Grotesk under the [SIL Open Font License 1.1](../android/licenses/schibsted-grotesk-OFL.txt).
+
+The tests of the screens are not in this repository. They need Robolectric, which the pinned Gradle verification metadata does not include. CI builds the app, runs lint and checks the APK. The Rust rules behind the screens have their own tests, which CI runs.
 
 ## Backup policy
 
