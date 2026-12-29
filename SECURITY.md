@@ -17,7 +17,7 @@ See the [OWASP control map](docs/controls.md) for implemented safeguards and out
 
 ## Recommendations before a release with custody
 
-These are proposals. Voyager currently has no binary release process or signer.
+Android has a [preview build and APK signing procedure](docs/android.md). CI uses a disposable identity. Voyager has no production release key, wallet signer or authorized release for real funds.
 
 1. **Source changes.** Protect the main branch and release tags. Require CI checks and review by someone other than the author. When there are enough maintainers, require two independent reviewers for changes to signers, updates, dependencies, and release workflows. Dismiss stale approvals after material changes. Keep release credentials out of pull request jobs.
 2. **Dependencies.** Review source, licenses, ownership changes, transitive dependencies, build scripts, and native code. For Rust, commit `Cargo.lock`, use [locked builds](https://doc.rust-lang.org/cargo/commands/cargo-build.html#option-cargo-build---locked), fetch dependencies separately from offline builds, and review changes to features, procedural macros, and `build.rs`. Generate a software bill of materials (SBOM) for each release. Review updates before applying them.

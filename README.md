@@ -6,6 +6,12 @@
 
 Voyager displays balances from multiple networks in one dashboard with read-only access. A separate simulator uses synthetic balances. Voyager does not generate recovery phrases, import wallet private keys, sign transactions, or send funds.
 
+## Native Android preview
+
+The [Android app](docs/android.md) uses Jetpack Compose and the Rust core through JNI. Select Ethereum, Base, Bitcoin, Solana, NEAR or Monero in the offline demo. **Open snapshot** displays one local file and its reported UTC timestamp. Android does not fetch balances, create wallets or sign transactions.
+
+The preview targets Android 9 and newer on ARM64 and x86-64. [Rebuild the APK and check the test signature](docs/android.md#rebuild-from-a-commit) before installing it on a test device. There is no production signing identity.
+
 ## Native desktop preview
 
 The Linux desktop preview uses [GPUI](https://docs.rs/gpui/0.3.0/gpui/) on X11, with a separate Rust core that has no third-party dependencies. Select a network and toggle **Hide amounts** in the offline demo. The desktop also accepts one read-only snapshot from standard input. Imported data and synthetic balances never appear together.
@@ -37,7 +43,7 @@ cargo test --workspace --frozen
 python3 scripts/inventory.py
 ```
 
-The inventory command requires Python 3.11+ and the locked Linux dependencies above. See the [OWASP control map, release gaps and Android proposal](docs/controls.md). The Android CI targets build the Rust library only.
+The inventory command requires Python 3.11+ and the locked Linux dependencies above. See the [OWASP control map and release gaps](docs/controls.md).
 
 ## Run the local dashboard
 
