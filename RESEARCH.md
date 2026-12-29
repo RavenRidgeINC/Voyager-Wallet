@@ -38,11 +38,11 @@ Rabby lists the MIT license and reserves its name and logo. Cake Wallet lists th
 | Monero | Restricted local RPC with an empty testnet wallet in offline mode | Test local synchronization, recovery, locked balances, and spendable balances with test data. |
 | Other tokens, NFTs, staking, swaps, and bridges | Pending implementation | Identify asset standards and permissions, then test each operation before making it available. |
 
-Circle lists different USDC contracts for Ethereum and Base. The demo intentionally uses synthetic contract IDs. In a profile with several accounts, each position identifier must include network, account, asset type, and contract or mint when applicable. If a source is out of sync, show the time of the lookup and mark the balance as unavailable. Reserve zero for a successful result of zero. [Circle's USDC contract addresses](https://developers.circle.com/stablecoins/usdc-contract-addresses)
+Circle lists different USDC contracts for Ethereum and Base. The demo distinguishes synthetic assets by network and symbol. In a profile with several accounts, each position identifier must include network, account, asset type, and contract or mint when applicable. If a source is out of sync, show the time of the lookup and mark the balance as unavailable. Reserve zero for a successful result of zero. [Circle's USDC contract addresses](https://developers.circle.com/stablecoins/usdc-contract-addresses)
 
 ## Public balance verification
 
-On December 29, 2026, the CLI looked up ETH and USDC for the sample address ending in `dEaD` listed in the [README](README.md). The results from PublicNode at Ethereum block 26735413 and Base at block 76750923 were checked against separate JSON-RPC requests to `eth.drpc.org` and `base.drpc.org` at the same block numbers. All four balances matched to the smallest unit. This verified two point-in-time lookups. The provider comparison was a separate check. Running the CLI again selects the latest block. [PublicNode](https://ethereum.publicnode.com/) · [Base](https://docs.base.org/get-started/connect-to-base)
+On December 29, 2026, the original prototype CLI looked up ETH and USDC for the sample address ending in `dEaD` listed in the [README](README.md). The results from PublicNode at Ethereum block 26735413 and Base at block 76750923 were checked against separate JSON-RPC requests to `eth.drpc.org` and `base.drpc.org` at the same block numbers. All four balances matched to the smallest unit. This verified two point-in-time lookups. The provider comparison was a separate check. Running the CLI again selects the latest block. [PublicNode](https://ethereum.publicnode.com/) · [Base](https://docs.base.org/get-started/connect-to-base)
 
 ## Method and limits
 

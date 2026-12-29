@@ -6,7 +6,7 @@ import tomllib
 from pathlib import Path
 
 registry = 'registry+https://github.com/rust-lang/crates.io-index'
-workspace = {'voyager-core', 'voyager-desktop', 'voyager-android-jni'}
+workspace = {'voyager-core', 'voyager-desktop', 'voyager-android-jni', 'voyager-live'}
 lock = tomllib.loads(Path('Cargo.lock').read_text())['package']
 hashes = {}
 for item in lock:

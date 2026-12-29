@@ -1,3 +1,6 @@
+mod preview;
+pub use preview::{Preview, preview};
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Chain {
     Ethereum,
