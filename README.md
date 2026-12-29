@@ -2,75 +2,108 @@
 
 [![Offline tests](https://github.com/RavenRidgeINC/Voyager-Wallet/actions/workflows/test.yml/badge.svg)](https://github.com/RavenRidgeINC/Voyager-Wallet/actions/workflows/test.yml)
 
-**Prototipe untuk tinjauan publik.** Belum diaudit untuk penggunaan dengan dana nyata. [Panduan kontribusi](CONTRIBUTING.md) · [Pelaporan privat](SECURITY.md)
+**Prototype for public review.** An audit is required before use with real funds. [Contributing](CONTRIBUTING.md) · [Private reporting](SECURITY.md)
 
-Voyager menampilkan saldo beberapa jaringan dalam satu dashboard. Aplikasi hanya membaca saldo. Demo simulasi terpisah memakai angka sintetis. Tidak ada pembuatan seed, impor private key wallet, penandatanganan, atau pengiriman dana.
+Voyager displays balances from multiple networks in one dashboard with read-only access. A separate simulator uses synthetic balances. Voyager does not generate recovery phrases, import wallet private keys, sign transactions, or send funds.
 
-## Jalankan dashboard lokal
+## Native desktop preview
 
-Gunakan Node.js 24 atau 26. Tidak ada instalasi npm. Jalankan dari root repo di komputer tepercaya.
+The Linux desktop preview uses [GPUI](https://docs.rs/gpui/0.3.0/gpui/) on X11, with a separate Rust core that has no third-party dependencies. Select a network and toggle **Hide amounts** in the offline demo. The desktop also accepts one read-only snapshot from standard input. Imported data and synthetic balances never appear together.
+
+On Ubuntu 24.04, install Rust using rustup and the following development packages. The checked-in toolchain file selects Rust 1.101.0. Use an X11 desktop with a working Vulkan driver for the window.
+
+```sh
+sudo apt-get install build-essential pkg-config libfontconfig1-dev libxkbcommon-x11-dev libxcb1-dev libx11-xcb-dev libvulkan-dev
+cargo fetch --locked --target x86_64-unknown-linux-gnu
+cargo build --frozen -p voyager-desktop
+target/debug/voyager-desktop
+```
+
+For a real read, the following command sends the public sample account and the connection IP to FASTNEAR. The adapter passes a version, network, timestamp and balances to the desktop. Never supply recovery material. CLI arguments can appear in shell history.
+
+```sh
+node snapshot.mjs near wrap.near | target/debug/voyager-desktop --snapshot
+```
+
+Use `--check` instead of `--snapshot` to validate the input without opening a window. Run `node snapshot.mjs --help` for the other networks. The native renderer does not query providers or refresh the snapshot. The timestamp is supplied by the adapter. Check Monero wallet sync and network independently before interpreting a local snapshot. Use the dashboard below for interactive requests.
+
+### Verification
+
+```sh
+node --test
+cargo fmt --all -- --check
+cargo clippy --workspace --all-targets --frozen --no-deps -- -D warnings
+cargo test --workspace --frozen
+python3 scripts/inventory.py
+```
+
+The inventory command requires Python 3.11+ and the locked Linux dependencies above. See the [OWASP control map, release gaps and Android proposal](docs/controls.md). The Android CI targets build the Rust library only.
+
+## Run the local dashboard
+
+Use Node.js 24 or 26. Run this command from the repository root on a trusted computer. No npm installation is required.
 
 ```sh
 node dashboard.mjs
 ```
 
-1. Buka tautan sesi dari terminal **di komputer yang sama**. Server hanya mendengarkan di 127.0.0.1 port 8787. Jangan bagikan tautan, keluaran terminal, atau tangkapan layar yang menampilkan token.
-2. Pilih jaringan dan tekan **Isi contoh**, atau masukkan satu alamat publik. Untuk Monero lihat bagian khusus di bawah. Jangan menempelkan seed, private key, atau kredensial. Validasi bentuk tidak dapat membedakan semua rahasia dari alamat publik.
-3. Baca tujuan pengiriman data dan setujui satu pembacaan. Klik **Periksa saldo**. Penyedia eksternal akan melihat alamat atau nama akun serta IP koneksi. Tidak ada permintaan otomatis ke blockchain. Membaca beberapa alamat dari koneksi yang sama bisa mengaitkan identitasnya.
-4. Pilih jaringan berikutnya untuk menambah hasil. Halaman menampilkan satu hasil terakhir per jaringan, termasuk waktu pemeriksaan. Pembacaan yang gagal menggantikan hasil sebelumnya dengan pesan kegagalan. Nominal bukan jaminan saldo yang bisa dibelanjakan.
-5. **Hapus semua** membersihkan hasil dan input di halaman. Tindakan itu tidak menarik kembali permintaan yang sudah dikirim. Browser menyimpan token sesi di sessionStorage agar muat ulang berfungsi. Hentikan server dengan Ctrl+C untuk mengakhiri sesi dan tutup tab.
+1. Open the session link from the terminal **on the same computer**. The server listens only on `127.0.0.1:8787`. Keep the link and any terminal output or screenshots containing the session token private.
+2. Choose a network and select **Use sample**, or enter one public address. Follow the separate instructions below for Monero. Enter public addresses only. Never paste a recovery phrase, a private key, or credentials. Format validation cannot reliably tell secrets from public addresses.
+3. Review where the data will be sent and consent to one lookup. Select **Check balance**. The external provider will see the address or account name and your connection's IP address. Every blockchain request requires your action. Looking up several addresses from the same connection can link them to one another.
+4. Select another network to add a result. The page shows the latest result for each network along with the time of the lookup. A failed lookup replaces the previous result with a failure message. The displayed amount may differ from what you can spend.
+5. Select **Clear all** to remove inputs and results from the page. Requests already sent remain with their recipients. The browser stores the session token in `sessionStorage` to support page reloads. Press Ctrl+C to stop the server and end the session, then close the tab.
 
-| Jaringan | Yang ditampilkan | Sumber dan batas |
+| Network | What you see | Source and limits |
 | --- | --- | --- |
-| Ethereum dan Base | ETH dan USDC per alamat | [PublicNode](https://ethereum.publicnode.com/) dan [Base](https://docs.base.org/get-started/connect-to-base), masing-masing pada satu nomor blok |
-| Bitcoin | BTC terkonfirmasi pada satu alamat mainnet | [Blockstream Esplora](https://github.com/Blockstream/esplora/blob/master/API.md), tidak termasuk mempool dan alamat kembalian lain |
-| Solana | SOL asli dalam satu akun | [Solana getBalance](https://solana.com/docs/rpc/http/getbalance) dengan komitmen finalized. Token SPL belum disertakan |
-| NEAR | Saldo akun bernama dan nominal terkunci jika ada | [FASTNEAR](https://docs.near.org/api/rpc/providers), [view_account](https://docs.near.org/api/rpc/contracts) pada finality final. Belum mengurangi cadangan penyimpanan atau menghitung token |
-| Monero | XMR total dan bagian yang sudah terbuka, seluruh akun wallet lokal | [Wallet RPC](https://www.getmonero.org/resources/developer-guides/wallet-rpc.html#get_balance). Dua angka ini tidak dijumlahkan |
+| Ethereum and Base | ETH and USDC for one address | [PublicNode](https://ethereum.publicnode.com/) and [Base](https://docs.base.org/get-started/connect-to-base). Both balances for each network use the same block number. |
+| Bitcoin | Confirmed BTC at one mainnet address | [Blockstream Esplora](https://github.com/Blockstream/esplora/blob/master/API.md). Excludes mempool activity and any other change addresses. |
+| Solana | Native SOL in one account | [Solana getBalance](https://solana.com/docs/rpc/http/getbalance) with `finalized` commitment. SPL tokens are outside the current scope. |
+| NEAR | Balance for one named account and its locked amount, if any | [FASTNEAR](https://docs.near.org/api/rpc/providers), using [view_account](https://docs.near.org/api/rpc/contracts) with `final` finality. The displayed balance is before storage reserve deductions and excludes tokens. |
+| Monero | Total and unlocked XMR across all accounts in the local wallet | [Wallet RPC](https://www.getmonero.org/resources/developer-guides/wallet-rpc.html#get_balance). The total already includes the unlocked amount. |
 
-### Monero opsional pada Linux
+### Optional Monero support on Linux
 
-Alamat publik XMR saja tidak cukup. Gunakan layanan `monero-wallet-rpc` milik sendiri yang sudah membuka wallet uji dan sinkron dengan jaringan yang benar. Jalankan khusus di loopback dengan `--restricted-rpc`, `--rpc-bind-ip 127.0.0.1`, dan `--rpc-bind-port 18082`. Pertahankan autentikasi bawaan agar RPC membuat berkas login. Jangan mengekspos port ke jaringan.
+An XMR public address alone cannot provide a balance. Run your own `monero-wallet-rpc` service with a test wallet already open and synchronized to the correct network. Bind the service to loopback only with `--restricted-rpc`, `--rpc-bind-ip 127.0.0.1`, and `--rpc-bind-port 18082`. Keep default authentication enabled so the service creates a login file. Keep the port inaccessible from the network.
 
-Pilih berkas login otomatis milik pengguna yang menjalankan dashboard, tanpa izin grup atau pengguna lain (0400 atau 0600). Masukkan **lokasi berkas**, tanpa menyalin isinya. Dibutuhkan curl sistem yang mendukung HTTP Digest.
+Choose the generated login file owned by the user who runs the dashboard, with no access for the group or other users (mode `0400` or `0600`). Enter only the **file path**. The system curl must support HTTP Digest authentication.
 
 ```sh
 VOYAGER_MONERO_LOGIN_FILE=/path/to/monero-wallet-rpc.18082.login node dashboard.mjs
 ```
 
-[Adaptor lokal](monero.mjs) hanya meminta `get_height` dan `get_balance`. Login dibaca oleh proses lokal saat diminta dan diteruskan ke curl melalui stdin. Dashboard tidak membuka wallet, mengimpor view key, atau memverifikasi status sinkronisasi terhadap daemon. Pastikan tinggi wallet benar dan periksa jaringan di wallet asal. Wallet view-only yang belum mengimpor key image dapat melebihkan saldo. Uji integrasi memakai wallet testnet kosong yang offline. Belum ada pengujian saldo XMR mainnet.
+The [local adapter](monero.mjs) calls only `get_height` and `get_balance`. The local process reads the login file on request and passes it to curl through standard input. You must open the wallet separately. The dashboard neither imports view keys nor checks sync status against the daemon. Verify the wallet height and network in the wallet itself. A view-only wallet may overstate its balance until key images are imported. The integration test used an empty testnet wallet in offline mode. Mainnet XMR balances remain untested.
 
-## Coba demo offline
+## Try the offline demo
 
-Buka [index.html](index.html) secara lokal di browser dengan JavaScript aktif. Simpan keempat berkas aplikasi di folder yang sama. Tidak perlu instalasi atau server.
+Open [index.html](index.html) locally in a browser with JavaScript enabled. Keep all four application files in the same folder. The demo requires no installation or server.
 
-1. Pilih USDC di Ethereum dan isi `10,25`. Sisa saldo simulasi 1230,5 USDC. Biaya 0,00126 ETH diambil dari akun Ethereum.
-2. Pilih USDC di Base dan masukkan jumlah yang sama. Saldo USDC cukup, tetapi hanya ada 0,00004 ETH untuk biaya 0,00008 ETH. ETH di Ethereum tidak dipakai untuk menutup selisih.
-3. Coba Bitcoin, Solana, NEAR, dan Monero dari filter jaringan. Untuk aset asli jaringan, biaya mengurangi saldo aset tersebut. Input menerima koma atau titik desimal tanpa pemisah ribuan.
+1. Select USDC on Ethereum and enter `10.25`. The simulated remaining balance is 1230.5 USDC. The 0.00126 ETH fee comes from the Ethereum account.
+2. Select USDC on Base and enter the same amount. The USDC balance covers the amount, but the Base account has only 0.00004 ETH for a 0.00008 ETH fee. The fee must come from the Base account.
+3. Use the network filter to try Bitcoin, Solana, NEAR, and Monero. For a network's native asset, the fee reduces that asset's balance. The demo displays decimal points and accepts either a decimal point or comma in inputs without thousands separators.
 
-Jalankan `node --test` untuk menguji perhitungan bilangan bulat, ketelitian desimal, pemisahan jaringan, penolakan input, dan pemuatan API demo. Diuji dengan Node.js 26.13.1.
+Run `node --test` to check integer arithmetic, decimal precision, network separation, input validation, and loading of the demo API. The tests were run with Node.js 26.13.1.
 
-## Alternatif CLI untuk Ethereum dan Base
+## Command-line option for Ethereum and Base
 
-Jalankan `node balances.mjs --help` untuk melihat petunjuk tanpa membuat koneksi. Perintah di bawah memakai alamat publik contoh yang berakhiran `dEaD`. Jangan kirim dana ke alamat ini. Jangan masukkan kunci privat atau frasa pemulihan.
+Run `node balances.mjs --help` for instructions without making a network request. The commands below use a public sample address ending in `dEaD`. Never send funds to that address or enter a private key or recovery phrase.
 
-**Privasi** — Perintah yang menyertakan alamat mengirimkannya ke penyedia RPC pilihan dan mengungkap IP koneksi. Argumen juga bisa terlihat di riwayat terminal dan daftar proses. Gunakan hanya alamat yang memang boleh diketahui publik.
+**Privacy.** A command that includes an address sends that address to the selected RPC provider and reveals your connection's IP address. Command-line arguments may also appear in shell history and process listings. Use only addresses you are willing to disclose publicly.
 
 ```sh
 node balances.mjs ethereum 0x000000000000000000000000000000000000dEaD
 node balances.mjs base 0x000000000000000000000000000000000000dEaD
 ```
 
-[balances.mjs](balances.mjs) memakai [PublicNode](https://ethereum.publicnode.com/) untuk Ethereum dan [RPC publik Base](https://docs.base.org/get-started/connect-to-base) untuk Base. Alamat kontrak USDC mengikuti [daftar Circle](https://developers.circle.com/stablecoins/usdc-contract-addresses).
+[balances.mjs](balances.mjs) uses [PublicNode](https://ethereum.publicnode.com/) for Ethereum and the [public Base RPC](https://docs.base.org/get-started/connect-to-base) for Base. The USDC contract addresses follow [Circle's list](https://developers.circle.com/stablecoins/usdc-contract-addresses).
 
-1. Periksa format alamat, kemudian cocokkan `eth_chainId` dengan jaringan pilihan sebelum mengirim alamat. Pemeriksaan format tidak memvalidasi checksum atau kepemilikan.
-2. Ambil nomor blok dengan `eth_blockNumber`. Gunakan nomor yang sama untuk `eth_getBalance` dan `eth_call` pada kontrak USDC.
-3. Cetak JSON berisi `network`, `block`, `ETH`, dan `USDC` sebagai string agar angka tetap presisi. Jika salah satu pembacaan gagal, proses keluar dengan kode 1 tanpa mencetak saldo parsial.
+1. Check the address format, then match `eth_chainId` to the selected network before sending the address. The format check covers syntax only. It does not establish a valid checksum or ownership.
+2. Read the block number with `eth_blockNumber`. Use the same block number for `eth_getBalance` and `eth_call` on the USDC contract.
+3. Print JSON with `network`, `block`, `ETH`, and `USDC` as strings to preserve precision. If either balance lookup fails, the process exits with code 1 and prints no partial balances.
 
-Hasil bergantung pada penyedia RPC. Blok terbaru bisa berubah sebelum final dan layanan publik bisa membatasi permintaan. Pembacaan ini belum terhubung ke tampilan demo. [Tes CLI](balances.test.mjs) memakai respons tiruan dan tidak memanggil layanan eksternal.
+Results depend on the RPC provider. The latest block can change before it becomes final, and public services may rate-limit requests. The demo uses its own synthetic data. The [CLI tests](balances.test.mjs) use mock responses and make no external calls.
 
-## Batas implementasi
+## Implementation scope
 
-- [core.js](core.js) memuat delapan posisi di enam jaringan, satu akun sintetis per jaringan. Dua fungsi publik menyediakan daftar saldo dan simulasi aritmetika tanpa mengubah saldo.
-- [app.js](app.js) menghubungkan pilihan posisi ke pratinjau. [app.css](app.css) mengatur tampilan responsif.
-- [Analisis arsitektur dan sumber](RESEARCH.md) menjelaskan acuan Rabby, Cake Wallet, dan Meteor, batas lisensi, keputusan yang masih berupa usulan, dan pengujian menuju dukungan jaringan nyata.
+- [core.js](core.js) defines eight positions across six networks, with one synthetic account per network. Two public functions list balances and simulate calculations without changing them.
+- [app.js](app.js) connects the selected position to its preview. [app.css](app.css) controls the responsive layout.
+- The [architecture and source review](RESEARCH.md) covers Rabby, Cake Wallet, and Meteor, along with license terms, proposed design choices, and testing needed for real-network support.

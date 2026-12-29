@@ -14,7 +14,7 @@ export async function lookup(chain, address) {
   if (chain === 'monero') return readMonero(process.env.VOYAGER_MONERO_LOGIN_FILE);
   if (chain === 'ethereum' || chain === 'base') {
     const { block, ETH, USDC } = await readBalances(chain, address);
-    return { height: 'Blok ' + block, balances: [{ symbol: 'ETH', amount: ETH }, { symbol: 'USDC', amount: USDC }] };
+    return { height: 'Block ' + block, balances: [{ symbol: 'ETH', amount: ETH }, { symbol: 'USDC', amount: USDC }] };
   }
   return readPublic(chain, address);
 }
@@ -51,36 +51,36 @@ export function localDashboard({ read = lookup, entropy = randomBytes } = {}) {
       res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8' });
       res.end(JSON.stringify(payload));
     };
-    if (req.headers.host !== host) return json(403, { error: 'Host tidak sesuai.' });
+    if (req.headers.host !== host) return json(403, { error: 'Invalid host.' });
     if (req.method === 'GET' && files.has(path)) {
       try {
         const bytes = await readFile(new URL('.' + path, import.meta.url));
         res.writeHead(200, { 'Content-Type': types[path.split('.').pop()] + '; charset=utf-8' });
         return res.end(bytes);
       } catch {
-        return json(404, { error: 'Berkas tidak tersedia.' });
+        return json(404, { error: 'File unavailable.' });
       }
     }
-    if (req.method !== 'POST' || path !== '/api/balances') return json(404, { error: 'Tidak tersedia.' });
+    if (req.method !== 'POST' || path !== '/api/balances') return json(404, { error: 'Not found.' });
     if (req.headers.origin !== 'http://' + host || req.headers['x-voyager'] !== '1'
       || req.headers['x-voyager-session'] !== session || req.headers['content-type']?.split(';')[0] !== 'application/json') {
-      return json(403, { error: 'Buka kembali tautan sesi dari terminal.' });
+      return json(403, { error: 'Reopen the session link printed in the terminal.' });
     }
     let input;
     try { input = await readInput(req); }
-    catch { return json(400, { error: 'Periksa jaringan dan alamat publik.' }); }
-    if (pending >= 6) return json(429, { error: 'Tunggu pembacaan sebelumnya selesai.' });
+    catch { return json(400, { error: 'Check the network and public address.' }); }
+    if (pending >= 6) return json(429, { error: 'Wait for an earlier balance check to finish.' });
     pending++;
     try {
       const data = await read(input.chain, input.address);
       return json(200, { ...data, at: new Date().toISOString() });
     } catch (error) {
       if (error instanceof TypeError && error.message === 'Invalid address') {
-        return json(400, { error: 'Format alamat publik tidak sesuai dengan jaringan.' });
+        return json(400, { error: 'The public address format does not match the network.' });
       }
       const message = input.chain === 'monero'
-        ? 'Wallet lokal belum siap. Periksa RPC, berkas login, dan sinkronisasi wallet.'
-        : 'Saldo tidak tersedia. Periksa alamat dan coba lagi nanti.';
+        ? 'The local wallet is not ready. Check the RPC connection, login file, and wallet sync.'
+        : 'Balance unavailable. Check the address and try again later.';
       return json(502, { error: message });
     } finally { pending--; }
   });
@@ -89,9 +89,9 @@ export function localDashboard({ read = lookup, entropy = randomBytes } = {}) {
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const { server, session } = localDashboard();
-  server.on('error', () => { console.error('Dashboard lokal gagal dimulai. Periksa port 8787.'); process.exitCode = 1; });
+  server.on('error', () => { console.error('Could not start the local dashboard. Check port 8787.'); process.exitCode = 1; });
   server.listen(8787, '127.0.0.1', () => {
-    console.log('Buka tautan lokal ini. Jangan bagikan tautan sesi. Ctrl+C untuk berhenti.');
+    console.log('Open this local link and keep it private. Press Ctrl+C to stop.');
     console.log('http://127.0.0.1:8787/live.html#' + session);
   });
 }

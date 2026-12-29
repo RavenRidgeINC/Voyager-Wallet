@@ -4,37 +4,37 @@ const networks = {
   ethereum: {
     name: 'Ethereum',
     provider: 'ethereum-rpc.publicnode.com',
-    scope: 'Saldo ETH dan USDC di Ethereum.',
+    scope: 'ETH and USDC balances on Ethereum.',
     example: '0x000000000000000000000000000000000000dEaD',
   },
   base: {
     name: 'Base',
     provider: 'mainnet.base.org',
-    scope: 'Saldo ETH dan USDC di Base.',
+    scope: 'ETH and USDC balances on Base.',
     example: '0x000000000000000000000000000000000000dEaD',
   },
   bitcoin: {
     name: 'Bitcoin',
     provider: 'blockstream.info',
-    scope: 'Saldo BTC terkonfirmasi untuk satu alamat.',
+    scope: 'Confirmed BTC balance for one address.',
     example: '1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa',
   },
   solana: {
     name: 'Solana',
     provider: 'api.mainnet-beta.solana.com',
-    scope: 'Saldo SOL native.',
+    scope: 'Native SOL balance.',
     example: '11111111111111111111111111111111',
   },
   near: {
     name: 'NEAR',
     provider: 'rpc.mainnet.fastnear.com',
-    scope: 'Saldo NEAR untuk akun bernama seperti wrap.near.',
+    scope: 'NEAR balance for a named account such as wrap.near.',
     example: 'wrap.near',
   },
   monero: {
     name: 'Monero',
     provider: '127.0.0.1:18082',
-    scope: 'Saldo XMR dari seluruh akun wallet RPC lokal. Pastikan wallet sudah sinkron. Wallet view-only dapat masih menghitung output yang sudah dibelanjakan jika key image belum diimpor.',
+    scope: 'XMR balances across all accounts in the local RPC wallet. Make sure the wallet is synced. A view-only wallet may still count spent outputs until you import their key images.',
   },
 };
 
@@ -49,8 +49,8 @@ const status = byId('status');
 const resultsList = byId('results');
 const results = new Map();
 const pending = new Map();
-const safeError = 'Saldo gagal dibaca. Periksa server lokal lalu coba lagi.';
-const localTime = new Intl.DateTimeFormat('id-ID', { dateStyle: 'medium', timeStyle: 'medium' });
+const safeError = 'Could not check the balance. Check the local server and try again.';
+const localTime = new Intl.DateTimeFormat('en-US', { dateStyle: 'medium', timeStyle: 'medium' });
 
 function launchSession() {
   if (location.protocol !== 'http:' || location.hostname !== '127.0.0.1') return '';
@@ -81,7 +81,7 @@ const session = launchSession();
 function updateControls() {
   const busy = pending.has(chainInput.value);
   checkButton.disabled = busy;
-  checkButton.textContent = busy ? 'Memeriksa saldo…' : 'Periksa saldo';
+  checkButton.textContent = busy ? 'Checking balance…' : 'Check balance';
   clearButton.disabled = !results.size && !addressInput.value && !consent.checked;
 }
 
@@ -99,15 +99,15 @@ function showNetwork() {
   addressInput.disabled = !needsAddress;
   addressInput.required = needsAddress;
   addressInput.value = '';
-  byId('address-label').textContent = chainInput.value === 'near' ? 'Nama akun NEAR' : 'Alamat publik';
+  byId('address-label').textContent = chainInput.value === 'near' ? 'NEAR account name' : 'Public address';
   byId('provider').textContent = network.provider;
   byId('scope').textContent = network.scope;
   byId('privacy').textContent = needsAddress
-    ? 'Penyedia menerima alamat publik atau nama akun yang Anda masukkan dan dapat melihat IP koneksi server lokal Anda.'
-    : 'Permintaan saldo ditujukan ke wallet RPC pada perangkat ini. Tidak ada alamat yang perlu dimasukkan.';
+    ? 'The provider receives the public address or account name you enter and can see your local server’s outgoing IP address.'
+    : 'The balance request goes to the RPC wallet on this device. You can check the balance without entering an address.';
   byId('consent-label').textContent = needsAddress
-    ? 'Saya setuju mengirim alamat publik atau nama akun ke penyedia di atas untuk satu pembacaan.'
-    : 'Saya setuju membaca saldo wallet RPC lokal sekali.';
+    ? 'I agree to send the public address or account name to the provider above for one balance check.'
+    : 'I agree to check the local RPC wallet balance once.';
   resetConsent();
 }
 
@@ -126,20 +126,20 @@ function renderResults() {
     const row = element('li');
     row.dataset.chain = chain;
     row.dataset.state = result.state;
-    const stateLabels = { loading: 'Memeriksa…', success: 'Tercatat', error: 'Gagal' };
+    const stateLabels = { loading: 'Checking…', success: 'Recorded', error: 'Failed' };
     const heading = element('div', undefined, 'result-heading');
     heading.append(element('h3', network.name), element('span', stateLabels[result.state], 'result-state'));
     row.append(heading);
 
     if (result.state === 'success') {
       const context = element('p', undefined, 'result-context');
-      const target = result.address ? element('code', result.address) : element('span', 'Semua akun lokal');
+      const target = result.address ? element('code', result.address) : element('span', 'All local accounts');
       context.append(target, ` · ${result.height}`);
       row.append(context);
       const balances = element('dl', undefined, 'balances');
       for (const { symbol, amount } of result.balances) {
         const balance = element('div');
-        balance.append(element('dt', symbol), element('dd', amount.replace('.', ',')));
+        balance.append(element('dt', symbol), element('dd', amount));
         balances.append(balance);
       }
       row.append(balances);
@@ -149,7 +149,7 @@ function renderResults() {
     const timestamp = element('time', localTime.format(new Date(result.at)));
     timestamp.dateTime = result.at;
     const timeContext = element('p', undefined, 'result-context');
-    timeContext.append(result.state === 'loading' ? 'Dimulai ' : 'Diperiksa ', timestamp);
+    timeContext.append(result.state === 'loading' ? 'Started ' : 'Checked ', timestamp);
     row.append(timeContext);
     rows.push(row);
   }
@@ -176,7 +176,7 @@ async function checkBalance(event) {
   const address = chain === 'monero' ? '' : addressInput.value.trim();
   if (chain !== 'monero' && (!address || /\s/.test(address))) {
     addressInput.setAttribute('aria-invalid', 'true');
-    byId('address-error').textContent = 'Masukkan satu alamat publik atau nama akun NEAR tanpa spasi.';
+    byId('address-error').textContent = 'Enter one public address or NEAR account name without spaces.';
     addressInput.focus();
     return;
   }
@@ -187,7 +187,7 @@ async function checkBalance(event) {
   results.set(chain, { state: 'loading', at: new Date().toISOString() });
   resetConsent();
   renderResults();
-  status.textContent = `Memeriksa saldo ${name}.`;
+  status.textContent = `Checking ${name} balances.`;
 
   let result;
   try {
@@ -222,7 +222,7 @@ async function checkBalance(event) {
   result ??= { state: 'error', error: safeError, at: new Date().toISOString() };
   results.set(chain, result);
   renderResults();
-  status.textContent = result.state === 'success' ? `Saldo ${name} tercatat.` : `Gagal membaca saldo ${name}.`;
+  status.textContent = result.state === 'success' ? `${name} balances recorded.` : `Could not check ${name} balances.`;
 }
 
 function clearAll() {
@@ -246,7 +246,7 @@ if (session) {
   form.addEventListener('submit', checkBalance);
   clearButton.addEventListener('click', () => {
     clearAll();
-    status.textContent = 'Semua hasil dan alamat telah dihapus dari halaman.';
+    status.textContent = 'Cleared all results and addresses from this page.';
     chainInput.focus();
   });
   window.addEventListener('pagehide', () => {

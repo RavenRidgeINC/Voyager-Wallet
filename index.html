@@ -1,10 +1,10 @@
 <!doctype html>
-<html lang="id">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'none'; form-action 'none'; base-uri 'none'">
-<title>Voyager Wallet · Demo offline</title>
+<title>Voyager Wallet · Offline demo</title>
 <link rel="stylesheet" href="app.css">
 <script defer src="core.js"></script>
 <script defer src="app.js"></script>
@@ -18,44 +18,44 @@
       <path d="M17 10h8l-4 9Z" fill="#fff"/>
     </svg>
     <strong>Voyager <span>Wallet</span></strong>
-    <small>Demo offline</small>
+    <small>Offline demo</small>
   </header>
   <section class="intro">
-    <h1>Portofolio</h1>
+    <h1>Portfolio</h1>
     <p id="summary"></p>
-    <label>Jaringan
-      <select id="filter"><option value="">Semua jaringan</option></select>
+    <label>Network
+      <select id="filter"><option value="">All networks</option></select>
     </label>
   </section>
   <div class="workspace">
-    <section aria-label="Saldo simulasi">
-      <div class="bar"><b>Aset dan jaringan</b><b>Saldo demo</b></div>
+    <section aria-label="Simulated balances">
+      <div class="bar"><b>Asset and network</b><b>Demo balance</b></div>
       <div id="assets"></div>
     </section>
     <section class="panel" aria-labelledby="preview">
-      <p class="eyebrow">Simulasi kirim</p>
+      <p class="eyebrow">Send preview</p>
       <h2 id="preview"></h2>
       <p id="account"></p>
-      <label for="amount">Jumlah</label>
+      <label for="amount">Amount</label>
       <div class="field">
-        <input id="amount" autocomplete="off" inputmode="decimal" maxlength="64" placeholder="0,00" aria-describedby="format feedback">
+        <input id="amount" autocomplete="off" inputmode="decimal" maxlength="64" placeholder="0.00" aria-describedby="format feedback">
         <b id="unit"></b>
       </div>
-      <p id="format">Tanpa pemisah ribuan. Koma atau titik menandai desimal.</p>
+      <p id="format">Use a period or comma as the decimal separator. Leave out thousands separators.</p>
       <div aria-live="polite" aria-atomic="true">
         <p id="feedback"></p>
         <dl id="result" hidden>
-          <dt>Jumlah kirim</dt><dd id="sent"></dd>
-          <dt>Biaya simulasi</dt><dd id="fee"></dd>
-          <dt>Sisa saldo aset</dt><dd id="remaining"></dd>
+          <dt>Amount to send</dt><dd id="sent"></dd>
+          <dt>Simulated fee</dt><dd id="fee"></dd>
+          <dt>Remaining balance</dt><dd id="remaining"></dd>
         </dl>
       </div>
       <p class="note" id="note"></p>
     </section>
   </div>
   <footer>
-    <p>Semua saldo dan biaya fiktif. Demo ini tidak terhubung ke jaringan dan tidak bisa mengirim atau menerima dana.</p>
-    <p><a href="live.html">Saldo live</a> tersedia lewat server lokal. Jalankan <code>node dashboard.mjs</code> dan buka tautan dari terminal.</p>
+    <p>All balances and fees are fictional. The demo runs offline and cannot send or receive funds.</p>
+    <p><a href="live.html">Live balances</a> are available through the local server. Run <code>node dashboard.mjs</code> and open the link printed in the terminal.</p>
   </footer>
 </main>
 </body>

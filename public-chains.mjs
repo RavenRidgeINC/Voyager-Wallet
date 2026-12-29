@@ -148,7 +148,7 @@ async function readBitcoin(fetcher, address) {
   if (spent > funded) throw new Error('Invalid Bitcoin balance');
 
   return {
-    height: 'Terkonfirmasi',
+    height: 'Confirmed',
     balances: [{ symbol: 'BTC', amount: formatAmount(funded - spent, 8) }],
   };
 }
@@ -174,8 +174,8 @@ async function readNear(fetcher, address) {
   const balance = readNearAmount(result.amount);
   const locked = readNearAmount(result.locked);
   const balances = [{ symbol: 'NEAR', amount: formatAmount(balance, 24) }];
-  if (locked > 0n) balances.push({ symbol: 'NEAR terkunci', amount: formatAmount(locked, 24) });
-  return { height: `Blok ${block}`, balances };
+  if (locked > 0n) balances.push({ symbol: 'NEAR locked', amount: formatAmount(locked, 24) });
+  return { height: `Block ${block}`, balances };
 }
 
 export async function readPublic(chain, address, fetcher = globalThis.fetch) {

@@ -30,7 +30,7 @@ test('Bitcoin reads confirmed sums for mainnet legacy and SegWit addresses', asy
     });
     assert.equal(requests, 1);
     assert.deepEqual(result, {
-      height: 'Terkonfirmasi',
+      height: 'Confirmed',
       balances: [{ symbol: 'BTC', amount: '0.00000001' }],
     });
   }
@@ -80,9 +80,9 @@ test('NEAR requests a final view_account and reports a nonzero locked balance', 
     }`);
   });
   assert.deepEqual(result, {
-    height: 'Blok 9007199254740993',
+    height: 'Block 9007199254740993',
     balances: [{ symbol: 'NEAR', amount: '1.234567890123456789012345' },
-      { symbol: 'NEAR terkunci', amount: '0.1' }],
+      { symbol: 'NEAR locked', amount: '0.1' }],
   });
 });
 
@@ -90,7 +90,7 @@ test('NEAR omits the locked row when the reported locked balance is zero', async
   const result = await readPublic('near', NEAR_ACCOUNT, async () => new Response(`{
     "jsonrpc":"2.0","id":1,"result":{"block_height":25,"amount":"0","locked":"0"}
   }`));
-  assert.deepEqual(result, { height: 'Blok 25', balances: [{ symbol: 'NEAR', amount: '0' }] });
+  assert.deepEqual(result, { height: 'Block 25', balances: [{ symbol: 'NEAR', amount: '0' }] });
 });
 
 test('invalid or ambiguous inputs never reach the providers', async () => {

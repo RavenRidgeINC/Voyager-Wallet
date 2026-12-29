@@ -31,6 +31,7 @@ test('offline page and live page have separate network policies, no backend file
     assert.equal(response.status, 200);
     assert.ok(response.headers.get('content-security-policy').includes("connect-src '" + connect + "'"));
     assert.equal(response.headers.get('cache-control'), 'no-store');
+    assert.match(await response.text(), /<html lang="en">/);
   }
   assert.equal((await fetch(origin + '/dashboard.mjs')).status, 404);
 });
@@ -77,9 +78,13 @@ test('Monero uses the local login file and only requests height and all-account 
     const result = method === 'get_height' ? '{"height":123}' : balance;
     return '{"jsonrpc":"2.0","id":"1","result":' + result + '}';
   };
-  assert.deepEqual((await readMonero(path, call)).balances, [
-    { symbol: 'XMR total', amount: '9007.199254740993' }, { symbol: 'XMR terbuka', amount: '0.000000000001' },
-  ]);
+  assert.deepEqual(await readMonero(path, call), {
+    height: 'Wallet height 123 · sync not verified',
+    balances: [
+      { symbol: 'XMR total', amount: '9007.199254740993' },
+      { symbol: 'XMR unlocked', amount: '0.000000000001' },
+    ],
+  });
   assert.deepEqual(calls, [['get_height', {}], ['get_balance', { all_accounts: true, strict: true }]]);
   for (balance of ['{}', '{"balance":1,"unlocked_balance":2,"multisig_import_needed":false}',
     '{"balance":1,"unlocked_balance":0,"multisig_import_needed":true}']) {

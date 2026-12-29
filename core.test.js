@@ -26,7 +26,7 @@ test("portfolio exposes distinct chain and contract IDs and synthetic positions"
   assert.equal(new Set(positions.map(({ id }) => id)).size, expectedAssets.length);
   for (const { id, account, amount, kind } of positions) {
     assert.match(id, kind === "native" ? /^[a-z]+\/native$/ : /^[a-z]+\/contract:demo-/);
-    assert.match(account, /^Akun .+ demo$/);
+    assert.match(account, /^Demo .+ account$/);
     assert.match(amount, /^\d+(?:\.\d+)?$/);
   }
   positions[0].amount = "0";
@@ -39,7 +39,7 @@ test("native previews deduct the fee and preserve the smallest units", () => {
     amount: "0.08418499", remaining: "0.00000001", fee: "0.000015", feeSymbol: "BTC", network: "Bitcoin", symbol: "BTC",
   });
   assert.equal(Voyager.preview(bitcoin, "0.084185").remaining, "0");
-  assert.throws(() => Voyager.preview(bitcoin, "0.08418501"), /biaya jaringan/);
+  assert.throws(() => Voyager.preview(bitcoin, "0.08418501"), /network fee/);
   const near = positionId("NEAR", "NEAR");
   assert.equal(Voyager.preview(near, "48.499899999999999999999999").remaining, "0.000000000000000000000001");
 });
@@ -51,19 +51,19 @@ test("ERC-20 previews use the gas reserve on their own network", () => {
     amount: "10.25", remaining: "1230.5", fee: "0.00126", feeSymbol: "ETH", network: "Ethereum", symbol: "USDC",
   });
   assert.equal(Voyager.preview(ethereumUsdc, "1240.75").remaining, "0");
-  assert.throws(() => Voyager.preview(baseUsdc, "10.25"), /Saldo ETH di Base.*biaya jaringan.*Kurang 0,00004 ETH/);
+  assert.throws(() => Voyager.preview(baseUsdc, "10.25"), /ETH balance on Base.*network fee.*0\.00004 more ETH/);
   assert.equal(Voyager.positions().find(({ id }) => id === ethereumUsdc).amount, "1240.75");
 });
 
-test("invalid input gets actionable Indonesian errors", () => {
+test("invalid input gets actionable English errors", () => {
   const usdc = positionId("Ethereum", "USDC");
   for (const amount of [null, 1, "", "-1", "1e2", "1.000,00", "NaN"]) {
-    assert.throws(() => Voyager.preview(usdc, amount), /format desimal/);
+    assert.throws(() => Voyager.preview(usdc, amount), /decimal format/);
   }
-  assert.throws(() => Voyager.preview(usdc, "0.000000"), /lebih dari nol/);
-  assert.throws(() => Voyager.preview(usdc, "0.0000001"), /maksimal 6 angka desimal/);
-  assert.throws(() => Voyager.preview(usdc, "1240.750001"), /Saldo USDC di Ethereum tidak cukup/);
-  assert.throws(() => Voyager.preview("toString", "1"), /Aset tidak ditemukan/);
+  assert.throws(() => Voyager.preview(usdc, "0.000000"), /greater than zero/);
+  assert.throws(() => Voyager.preview(usdc, "0.0000001"), /up to 6 decimal places/);
+  assert.throws(() => Voyager.preview(usdc, "1240.750001"), /USDC balance on Ethereum is too low/);
+  assert.throws(() => Voyager.preview("toString", "1"), /Asset not found/);
 });
 
 test("classic script installs the browser API without CommonJS", () => {

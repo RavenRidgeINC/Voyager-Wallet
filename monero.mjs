@@ -62,10 +62,10 @@ export async function readMonero(path, call = localCall) {
   if (typeof height !== 'bigint' || typeof balance !== 'bigint' || typeof unlocked !== 'bigint'
       || unlocked > balance || needsImport !== false) throw new Error('Incomplete wallet data');
   return {
-    height: 'Tinggi wallet ' + height + ' · sinkronisasi belum diverifikasi',
+    height: 'Wallet height ' + height + ' · sync not verified',
     balances: [
       { symbol: 'XMR total', amount: xmr(balance) },
-      { symbol: 'XMR terbuka', amount: xmr(unlocked) },
+      { symbol: 'XMR unlocked', amount: xmr(unlocked) },
     ],
   };
 }

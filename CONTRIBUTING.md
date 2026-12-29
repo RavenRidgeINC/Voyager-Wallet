@@ -1,16 +1,18 @@
-# Berkontribusi ke Voyager Wallet
+# Contributing to Voyager Wallet
 
-Gunakan Node.js 24 atau 26 dan jalankan `node --test` dari root repo. Pengujian memakai data buatan dan tidak memerlukan paket tambahan, koneksi blockchain, atau kredensial.
+Use English for all repository content, commits, reviews, pull requests and issues. Run the [native checks](README.md#verification) for Rust changes.
 
-1. Pilih satu perubahan yang bisa direview secara terpisah. Jelaskan masalah dan hasil yang diharapkan.
-2. Buat branch atau fork. Sertakan tes untuk jalur normal dan kegagalan. Untuk perubahan tampilan, periksa hasil di ponsel dan desktop.
-3. Buka pull request dengan langkah verifikasi, hasil tes, dan perubahan pada data yang keluar dari perangkat. Sebutkan sumber dan lisensi jika menyertakan materi pihak ketiga.
+Use Node.js 24 or 26 and run `node --test` from the repository root. The tests use synthetic data and require no additional packages, blockchain connection, or credentials.
 
-## Fokus review
+1. Choose one change that can be reviewed on its own. Describe the problem and the expected outcome.
+2. Work in a branch or fork. Include tests for the normal and failure cases. For interface changes, check the result on mobile and desktop.
+3. Open a pull request with verification steps, test results, and any changes to the data that leaves the device. Identify the source and license of any third-party material you include.
 
-- Pastikan saldo, biaya, dan hasil simulasi terikat pada akun dan jaringan yang dipilih. Uji token bersimbol sama di dua jaringan.
-- Gunakan satuan terkecil dengan bilangan bulat. Uji batas desimal, saldo tepat habis, biaya yang kurang satu unit, dan input ambigu.
-- Pertahankan demo browser agar bisa dijalankan offline. Gunakan respons tiruan untuk uji jaringan. Kegagalan mengambil data harus terlihat sebagai kegagalan.
-- Gunakan data sintetis. Jangan mengunggah seed, private key, alamat pribadi, log mentah, atau token akses.
+## Review checklist
 
-Kirim temuan sensitif lewat [laporan privat](SECURITY.md). Issue publik cocok untuk pertanyaan desain, perilaku antarmuka, dan hasil tes non-sensitif.
+- Check that balances, fees, and simulation results belong to the selected account and network. Test tokens that share a symbol across two networks.
+- Use integers in the smallest unit. Test decimal precision limits, spending the exact available balance, being one unit short of the fee, and ambiguous input.
+- Keep the browser demo usable offline. Use mock responses in network tests. Make data retrieval failures visible.
+- Use synthetic data. Keep recovery phrases, private keys, private addresses, raw logs, and access tokens out of submissions.
+
+Send sensitive findings through [private reporting](SECURITY.md). Use public issues for design questions, interface behavior, and non-sensitive test results.

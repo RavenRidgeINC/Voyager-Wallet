@@ -36,7 +36,7 @@ test('the CLI prints offline usage and identifies both providers', async () => {
   const result = spawnSync(process.execPath, [cli], { encoding: 'utf8', timeout: 5000 });
   assert.equal(result.status, 0);
   assert.equal(result.stderr, '');
-  assert.match(result.stdout, /alamat publik/);
+  assert.match(result.stdout, /public address/);
   assert.match(result.stdout, /PublicNode/);
   assert.match(result.stdout, /https:\/\/ethereum-rpc\.publicnode\.com/);
   assert.match(result.stdout, /https:\/\/mainnet\.base\.org/);
@@ -158,7 +158,7 @@ test('rejects malformed balances and sanitizes failures', async () => {
     ));
     assert.equal(result.status, 1);
     assert.deepEqual(result.output, []);
-    assert.deepEqual(result.errors, ['Gagal membaca saldo dari penyedia RPC.']);
+    assert.deepEqual(result.errors, ['Could not read balances from the RPC provider.']);
   }
 });
 

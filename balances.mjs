@@ -15,13 +15,15 @@ const NETWORKS = {
   },
 };
 
-const HELP = `Baca saldo ETH dan USDC dari alamat publik.
-Penggunaan: node balances.mjs <ethereum|base> <alamat-publik>
+const HELP = `Read ETH and USDC balances for a public address.
 
-Penyedia RPC menerima alamat publik dan dapat melihat IP koneksi Anda:
+Usage
+  node balances.mjs <ethereum|base> <public-address>
+
+The RPC provider receives the public address and can see your IP address.
   Ethereum (PublicNode)  ${NETWORKS.ethereum.url}
   Base                   ${NETWORKS.base.url}
-Gunakan hanya alamat EVM publik dengan awalan 0x dan 40 digit heksadesimal.`;
+Use a public EVM address with the 0x prefix followed by 40 hexadecimal digits.`;
 
 const ADDRESS = /^0x[0-9a-fA-F]{40}$/;
 const QUANTITY = /^0x(?:0|[1-9a-fA-F][0-9a-fA-F]{0,63})$/;
@@ -110,7 +112,7 @@ export async function runBalances(
 
   const [networkName, address] = args;
   if (args.length !== 2 || !validEvmInput(networkName, address)) {
-    writeError('Jaringan atau alamat publik tidak valid. Jalankan node balances.mjs --help.');
+    writeError('Invalid network or public address. Run node balances.mjs --help.');
     return 1;
   }
 
@@ -119,7 +121,7 @@ export async function runBalances(
     write(JSON.stringify(balances, null, 2));
     return 0;
   } catch {
-    writeError('Gagal membaca saldo dari penyedia RPC.');
+    writeError('Could not read balances from the RPC provider.');
     return 1;
   }
 }

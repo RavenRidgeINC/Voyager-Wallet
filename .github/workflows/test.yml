@@ -31,3 +31,46 @@ jobs:
           package-manager-cache: false
       - name: Run deterministic tests without package installation
         run: node --test
+
+  native:
+    name: Rust and GPUI
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      CARGO_INCREMENTAL: '0'
+      CARGO_BUILD_JOBS: '3'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Prepare the pinned compiler and Linux build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y pkg-config libfontconfig1-dev libxkbcommon-x11-dev libxcb1-dev libx11-xcb-dev libvulkan-dev
+          rustup toolchain install 1.101.0 --profile minimal --component rustfmt,clippy --target aarch64-linux-android,x86_64-linux-android
+          rustc -Vv
+          cargo fmt --all -- --check
+      - name: Fetch locked sources and check the Linux package graph
+        run: |
+          cargo fetch --locked --target x86_64-unknown-linux-gnu
+          python3 scripts/inventory.py
+      - name: Check the core on both Android targets
+        run: |
+          cargo build --frozen -p voyager-core --target aarch64-linux-android
+          cargo build --frozen -p voyager-core --target x86_64-linux-android
+      - name: Build and test the desktop without registry access
+        run: |
+          cargo clippy --frozen --workspace --all-targets --no-deps -- -D warnings
+          cargo test --workspace --frozen
+          cargo build --frozen -p voyager-desktop
+          echo '{"version":1,"chain":"solana","observed_at":1700000000,"balances":[{"symbol":"SOL","amount":"0.000000001"}]}' | target/debug/voyager-desktop --check
+          sha256sum target/debug/voyager-desktop target/voyager-linux.cdx.json > target/build.sha256
+      - name: Retain the inventory and checksums for review
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: linux-inventory-${{ github.sha }}
+          retention-days: 7
+          if-no-files-found: error
+          path: |
+            target/voyager-linux.cdx.json
+            target/build.sha256
