@@ -307,6 +307,7 @@ impl Portfolio {
         let has_other_checks = other_checks.peek().is_some();
         div()
             .flex_1()
+            .min_w(px(0.))
             .flex()
             .flex_col()
             .gap_4()
