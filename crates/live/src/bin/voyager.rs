@@ -43,6 +43,18 @@ fn run(
         }
         Error::Unavailable => "Balance unavailable. Check the provider and try again later.",
     })?;
+    if command == "balances" && matches!(chain, Chain::Ethereum | Chain::Base) {
+        let block = reading
+            .height
+            .strip_prefix("Block ")
+            .ok_or("Missing block number.")?;
+        let [eth, usdc] = reading.balances.as_slice() else {
+            return Err("Missing EVM balance.".into());
+        };
+        return Ok(
+            json!({"network":chain.name(),"block":block,"ETH":eth.amount,"USDC":usdc.amount}),
+        );
+    }
     let balances: Vec<_> = reading
         .balances
         .iter()
@@ -79,6 +91,24 @@ fn main() -> ExitCode {
 mod tests {
     use super::*;
     use voyager_core::demo;
+
+    #[test]
+    fn evm_balances_preserve_the_original_string_fields() {
+        for (network, name) in [("ethereum", "Ethereum"), ("base", "Base")] {
+            let data = run(&["balances", network, "example"], |_, _| {
+                Ok(Reading {
+                    height: "Block 9007199254740993".into(),
+                    balances: demo(Chain::Base),
+                    observed_at: 1700000000,
+                })
+            })
+            .unwrap();
+            assert_eq!(
+                data,
+                json!({"network":name,"block":"9007199254740993","ETH":"0.00004","USDC":"356.4"})
+            );
+        }
+    }
 
     #[test]
     fn snapshot_excludes_addresses_height_and_login_data() {

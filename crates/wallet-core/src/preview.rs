@@ -66,6 +66,12 @@ pub fn preview(chain: Chain, symbol: &str, amount: &str) -> Result<Preview, Stri
             chain.name()
         )
     })?;
+    if chain == Chain::Monero {
+        let unlocked = units(&positions[1].amount, native_decimals)?;
+        if spend + fee > unlocked {
+            return Err("Amount and fee exceed the unlocked XMR balance.".into());
+        }
+    }
     let available = if token {
         units(&positions[0].amount, native_decimals)?
     } else {
@@ -115,6 +121,16 @@ mod tests {
         assert_eq!(preview(Chain::Solana, "SOL", "1").unwrap().fee, "0.000005");
         assert_eq!(preview(Chain::Monero, "XMR", "1").unwrap().fee, "0.00003");
     }
+    #[test]
+    fn locked_xmr_cannot_cover_the_amount_or_fee() {
+        assert!(preview(Chain::Monero, "XMR", "2.6").is_err());
+        assert!(preview(Chain::Monero, "XMR", "2.499970000001").is_err());
+        assert_eq!(
+            preview(Chain::Monero, "XMR", "2.49997").unwrap().remaining,
+            "0.12"
+        );
+    }
+
     #[test]
     fn reserves_gas_only_on_the_selected_network() {
         assert_eq!(

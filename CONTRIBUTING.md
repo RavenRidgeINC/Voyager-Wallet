@@ -8,6 +8,10 @@ Run the Rust tests from the repository root after fetching locked dependencies. 
 2. Work in a branch or fork. Include tests for the normal and failure cases. For interface changes, check the result on mobile and desktop.
 3. Open a pull request with verification steps, test results, and any changes to the data that leaves the device. Identify the source and license of any third-party material you include.
 
+## Owner review
+
+Submit changes from your own account or an authorized GitHub App on a feature branch. Request review from @voyager-hl. Keep the owner separate from the pull request author and the last push. Only the owner should merge after the checks and review pass. The [code owner file](.github/CODEOWNERS) routes review requests once it is present on the base branch. Verify required approvals and branch restrictions in GitHub settings.
+
 ## Review checklist
 
 - Check that balances, fees, and simulation results belong to the selected account and network. Test tokens that share a symbol across two networks.

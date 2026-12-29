@@ -27,7 +27,7 @@ target/debug/voyager-desktop
 
 ### Offline demo
 
-The app starts offline. Choose a network, toggle **Hide amounts** or use the fee simulator with a sample amount. The simulator uses synthetic balances and fixed fees. Ethereum and Base each have separate ETH and USDC balances. A USDC preview uses the ETH reserve on the same network. No transaction is built or submitted.
+The app starts offline. Choose a network, toggle **Hide amounts** or use the fee simulator with a sample amount. The simulator uses synthetic balances and fixed fees. Ethereum and Base each have separate ETH and USDC balances. A USDC preview uses the ETH reserve on the same network. The XMR amount plus its fee must fit the unlocked sample balance. The remaining total includes locked XMR. No transaction is built or submitted.
 
 ```sh
 target/debug/voyager preview bitcoin BTC 0.08418499
@@ -63,7 +63,7 @@ target/debug/voyager-desktop --check < "$snapshot"
 target/debug/voyager-desktop --snapshot < "$snapshot"
 ```
 
-`balances` includes the provider height or confirmation label. `snapshot` emits only the version, network, UTC Unix timestamp and exact decimal balances. The Android picker accepts that file. A snapshot can still reveal financial information. Imported mode never refreshes or queries a provider. Run `target/debug/voyager --help` for usage.
+On Ethereum and Base, `balances` returns the original `network`, `block`, `ETH` and `USDC` string fields. For other networks it includes the provider height or confirmation label. `snapshot` emits only the version, network, UTC Unix timestamp and exact decimal balances. The Android picker accepts that file. A snapshot can still reveal financial information. Imported mode never refreshes or queries a provider. Run `target/debug/voyager --help` for usage.
 
 The [public readers](crates/live/src/public.rs) check the EVM chain ID and block before disclosing the address, then use that block for both ETH and USDC. The contracts follow [Circle's list](https://developers.circle.com/stablecoins/usdc-contract-addresses). If either request fails, no partial balance is returned. Bitcoin checks the mainnet address encoding. Solana requires a 32-byte public address. NEAR accepts named accounts only.
 

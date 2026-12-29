@@ -20,7 +20,37 @@ pub(super) struct LivePortfolio {
     results: HashMap<Chain, Result<(String, Reading), &'static str>>,
 }
 
+enum CheckStatus<'a> {
+    Pending,
+    Cleared,
+    Failed(&'static str),
+    Observed {
+        target: &'a str,
+        reading: &'a Reading,
+    },
+}
+
 impl LivePortfolio {
+    fn status(&self, chain: Chain) -> Option<CheckStatus<'_>> {
+        match (self.pending.get(&chain), self.results.get(&chain)) {
+            (Some(Some(_)), _) => Some(CheckStatus::Pending),
+            (Some(None), _) => Some(CheckStatus::Cleared),
+            (_, Some(Err(message))) => Some(CheckStatus::Failed(message)),
+            (_, Some(Ok((target, reading)))) => Some(CheckStatus::Observed { target, reading }),
+            _ => None,
+        }
+    }
+
+    fn other_checks(&self, selected: Chain) -> impl Iterator<Item = (Chain, CheckStatus<'_>)> {
+        Chain::ALL
+            .into_iter()
+            .filter(move |chain| *chain != selected)
+            .filter_map(|chain| match self.status(chain) {
+                None | Some(CheckStatus::Cleared) => None,
+                Some(status) => Some((chain, status)),
+            })
+    }
+
     pub(super) fn reset_input(&mut self) {
         self.address = TextField::default();
         self.consent = false;
@@ -73,6 +103,80 @@ impl LivePortfolio {
     fn replace(&mut self, text: &str) {
         self.consent = false;
         self.input_error = self.address.replace(text, FieldKind::Address).err();
+    }
+}
+
+fn render_check(status: CheckStatus<'_>, title: &'static str, hidden: bool, compact: bool) -> Div {
+    let background = if compact { 0xffffff } else { 0x103a3c };
+    let foreground = if compact { 0x143738 } else { 0xffffff };
+    let muted = if compact { 0x4b6663 } else { 0xbee2d4 };
+    let panel = div()
+        .flex()
+        .flex_col()
+        .gap_2()
+        .rounded_xl()
+        .p_4()
+        .bg(rgb(background))
+        .text_color(rgb(foreground))
+        .child(div().font_weight(gpui::FontWeight::BOLD).child(title));
+
+    match status {
+        CheckStatus::Pending => panel.child(div().text_sm().child("Checking balance…")),
+        CheckStatus::Cleared => panel.child(
+            div()
+                .text_sm()
+                .child("Waiting for the cleared request to finish."),
+        ),
+        CheckStatus::Failed(message) => panel.child(div().text_sm().child(message)),
+        CheckStatus::Observed { target, reading } => {
+            let address = if target.is_empty() {
+                "All local accounts"
+            } else {
+                target
+            };
+            panel
+                .child(
+                    div()
+                        .text_size(px(12.))
+                        .text_color(rgb(muted))
+                        .child(address.to_owned()),
+                )
+                .child(div().text_sm().text_color(rgb(muted)).child(format!(
+                    "{} · Checked {}",
+                    reading.height,
+                    utc_observed_at(reading.observed_at)
+                )))
+                .child(
+                    div()
+                        .flex()
+                        .flex_wrap()
+                        .gap_3()
+                        .children(reading.balances.iter().map(|entry| {
+                            let amount = if hidden {
+                                "Hidden"
+                            } else {
+                                entry.amount.as_str()
+                            };
+                            let long = amount.len() > 45;
+                            div()
+                                .flex()
+                                .flex_col()
+                                .gap_1()
+                                .when(long, |d| d.w_full())
+                                .child(
+                                    div()
+                                        .text_sm()
+                                        .text_color(rgb(muted))
+                                        .child(entry.symbol.clone()),
+                                )
+                                .child(
+                                    div()
+                                        .text_size(px(if long { 12. } else { 16. }))
+                                        .child(amount.to_owned()),
+                                )
+                        })),
+                )
+        }
     }
 }
 
@@ -193,8 +297,14 @@ impl Portfolio {
     pub(super) fn render_live(&self, window: &Window, cx: &Context<Self>) -> impl IntoElement {
         let chain = self.selected;
         let local = chain == Chain::Monero;
-        let pending = self.live.pending.get(&chain);
         let consent = self.live.consent;
+        let toggle = if self.hidden {
+            "Show amounts"
+        } else {
+            "Hide amounts"
+        };
+        let mut other_checks = self.live.other_checks(chain).peekable();
+        let has_other_checks = other_checks.peek().is_some();
         div()
             .flex_1()
             .flex()
@@ -203,10 +313,19 @@ impl Portfolio {
             .child(
                 div().flex().items_center().justify_between()
                     .child(div().text_2xl().child(chain.name()))
-                    .child(button("live-clear", "Clear all", true, false, cx, |this, _, cx| {
-                        this.live.clear();
-                        cx.notify();
-                    })),
+                    .child(
+                        div()
+                            .flex()
+                            .gap_2()
+                            .child(button("live-privacy", toggle, true, false, cx, |this, _, cx| {
+                                this.hidden = !this.hidden;
+                                cx.notify();
+                            }))
+                            .child(button("live-clear", "Clear all", true, false, cx, |this, _, cx| {
+                                this.live.clear();
+                                cx.notify();
+                            })),
+                    ),
             )
             .child(
                 div()
@@ -218,7 +337,7 @@ impl Portfolio {
                     .rounded_xl()
                     .child(div().text_sm().child(format!("Provider: {}", chain.provider())))
                     .child(div().text_sm().child(if local {
-                        "This check reads the RPC wallet on this device. Verify wallet sync before relying on the balance."
+                        "This check reads the RPC wallet on this device. Verify wallet sync before relying on the balance. A view-only wallet may include spent outputs until you import their key images."
                     } else {
                         "The provider receives the public address you enter and can see your IP address. Only enter public data."
                     }))
@@ -266,44 +385,21 @@ impl Portfolio {
                             )),
                     ),
             )
-            .child(match (pending, self.live.results.get(&chain)) {
-                (Some(Some(_)), _) => div().child("Checking balance…"),
-                (Some(None), _) => div().child("Waiting for the cleared request to finish."),
-                (_, Some(Err(message))) => div().text_color(rgb(0x872b25)).child(*message),
-                (_, Some(Ok((target, value)))) => {
-                    let toggle = if self.hidden { "Show amounts" } else { "Hide amounts" };
+            .child(match self.live.status(chain) {
+                Some(status) => render_check(status, "Current check", self.hidden, false),
+                None => div().text_sm().child("No balance check for this network yet."),
+            })
+            .when(has_other_checks, |layout| {
+                layout.child(
                     div()
                         .flex()
                         .flex_col()
-                        .gap_3()
-                        .rounded_xl()
-                        .p_4()
-                        .bg(rgb(0x103a3c))
-                        .text_color(rgb(0xffffff))
-                        .child(
-                            div().flex().items_center().justify_between()
-                                .child(div().font_weight(gpui::FontWeight::BOLD).child("Observed balances"))
-                                .child(button("live-privacy", toggle, true, false, cx, |this, _, cx| {
-                                    this.hidden = !this.hidden;
-                                    cx.notify();
-                                })),
-                        )
-                        .child(div().text_sm().child(value.height.clone()))
-                        .child(div().text_sm().child(format!("Checked {}", utc_observed_at(value.observed_at))))
-                        .child(div().text_size(px(12.)).child(if local { "All local accounts".to_string() } else { target.clone() }))
-                        .children(value.balances.iter().map(|entry| {
-                            div()
-                                .flex()
-                                .flex_col()
-                                .gap_1()
-                                .border_t_1()
-                                .border_color(rgb(0x396164))
-                                .pt_2()
-                                .child(div().text_sm().text_color(rgb(0xbee2d4)).child(entry.symbol.clone()))
-                                .child(div().text_size(px(if entry.amount.len() > 45 && !self.hidden { 12. } else { 16. })).child(if self.hidden { "Hidden".into() } else { entry.amount.clone() }))
-                        }))
-                }
-                _ => div().text_sm().child("No balance check for this network yet."),
+                        .gap_2()
+                        .child(div().text_lg().child("Other network checks"))
+                        .children(other_checks.map(|(network, status)| {
+                            render_check(status, network.name(), self.hidden, true)
+                        })),
+                )
             })
     }
 }
@@ -372,6 +468,40 @@ mod tests {
         state.finish(Chain::Bitcoin, Ok(reading()));
         assert!(state.results.is_empty());
         assert!(state.start(Chain::Bitcoin).is_some());
+    }
+
+    #[test]
+    fn other_checks_keep_networks_separate_and_hide_cleared_requests() {
+        let mut state = LivePortfolio::default();
+        state.replace(sample(Chain::Bitcoin));
+        state.consent = true;
+        assert!(state.start(Chain::Bitcoin).is_some());
+        state.finish(Chain::Bitcoin, Ok(reading()));
+        state.consent = true;
+        assert_eq!(state.start(Chain::Monero).as_deref(), Some(""));
+
+        let others: Vec<_> = state.other_checks(Chain::Solana).collect();
+        assert!(matches!(
+            others.as_slice(),
+            [
+                (Chain::Bitcoin, CheckStatus::Observed { target, reading }),
+                (Chain::Monero, CheckStatus::Pending)
+            ] if *target == sample(Chain::Bitcoin)
+                && reading.balances[0].amount == "0.0842"
+        ));
+        assert!(matches!(
+            state.other_checks(Chain::Bitcoin).next(),
+            Some((Chain::Monero, CheckStatus::Pending))
+        ));
+
+        state.clear();
+        assert!(matches!(
+            state.status(Chain::Monero),
+            Some(CheckStatus::Cleared)
+        ));
+        assert_eq!(state.other_checks(Chain::Solana).count(), 0);
+        state.finish(Chain::Monero, Err(Error::Unavailable));
+        assert!(state.status(Chain::Monero).is_none());
     }
 
     #[test]

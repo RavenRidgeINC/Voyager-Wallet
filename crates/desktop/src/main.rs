@@ -38,6 +38,47 @@ struct Portfolio {
     amount_focus: FocusHandle,
 }
 
+impl Portfolio {
+    fn render_other_demo_balances(&self) -> impl IntoElement {
+        div()
+            .flex()
+            .flex_col()
+            .gap_2()
+            .child(div().text_lg().child("Other sample balances"))
+            .children(
+                Chain::ALL
+                    .into_iter()
+                    .filter(|chain| *chain != self.selected)
+                    .map(|chain| {
+                        div()
+                            .flex()
+                            .flex_wrap()
+                            .items_center()
+                            .gap_3()
+                            .p_3()
+                            .rounded_lg()
+                            .bg(rgb(0xffffff))
+                            .child(
+                                div()
+                                    .w(px(96.))
+                                    .font_weight(FontWeight::BOLD)
+                                    .child(chain.name()),
+                            )
+                            .children(demo(chain).into_iter().map(|balance| {
+                                let amount = if self.hidden {
+                                    "Hidden"
+                                } else {
+                                    &balance.amount
+                                };
+                                div()
+                                    .text_sm()
+                                    .child(format!("{} {amount}", balance.symbol))
+                            }))
+                    }),
+            )
+    }
+}
+
 impl Render for Portfolio {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let chain = self.selected;
@@ -225,24 +266,17 @@ impl Render for Portfolio {
                                                     .font_weight(FontWeight::BOLD)
                                                     .child(chain.name()),
                                             )
-                                            .child(
-                                                div()
-                                                    .id("privacy")
-                                                    .role(Role::Button)
-                                                    .aria_label(toggle)
-                                                    .cursor_pointer()
-                                                    .px_3()
-                                                    .py_2()
-                                                    .rounded_lg()
-                                                    .bg(rgb(0x245153))
-                                                    .text_color(rgb(0xc0fc93))
-                                                    .text_sm()
-                                                    .on_click(cx.listener(|this, _, _, cx| {
-                                                        this.hidden = !this.hidden;
-                                                        cx.notify();
-                                                    }))
-                                                    .child(toggle),
-                                            ),
+                                            .child(button(
+                                                "privacy",
+                                                toggle,
+                                                true,
+                                                false,
+                                                cx,
+                                                |this, _, cx| {
+                                                    this.hidden = !this.hidden;
+                                                    cx.notify();
+                                                },
+                                            )),
                                     )
                                     .children(amounts.iter().map(|entry| {
                                         let amount = if self.hidden {
@@ -278,6 +312,7 @@ impl Render for Portfolio {
                             )
                             .when(self.imported.is_none(), |d| {
                                 d.child(self.render_simulator(window, cx))
+                                    .child(self.render_other_demo_balances())
                             })
                             .child(div().text_sm().child(note))
                             .when(chain == Chain::Monero, |d| {
