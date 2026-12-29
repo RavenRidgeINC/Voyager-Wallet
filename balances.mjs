@@ -43,7 +43,14 @@ function formatAmount(value, decimals) {
   return fraction ? `${whole}.${fraction}` : whole;
 }
 
-async function readBalances(network, address, fetcher) {
+export function validEvmInput(chain, address) {
+  return typeof chain === 'string' && Object.hasOwn(NETWORKS, chain)
+    && typeof address === 'string' && ADDRESS.test(address);
+}
+
+export async function readBalances(chain, address, fetcher = globalThis.fetch) {
+  if (!validEvmInput(chain, address)) throw new TypeError('Invalid address');
+  const network = NETWORKS[chain];
   let requestId = 0;
 
   async function rpc(method, params) {
@@ -102,13 +109,13 @@ export async function runBalances(
   }
 
   const [networkName, address] = args;
-  if (args.length !== 2 || !Object.hasOwn(NETWORKS, networkName) || !ADDRESS.test(address)) {
+  if (args.length !== 2 || !validEvmInput(networkName, address)) {
     writeError('Jaringan atau alamat publik tidak valid. Jalankan node balances.mjs --help.');
     return 1;
   }
 
   try {
-    const balances = await readBalances(NETWORKS[networkName], address, fetcher);
+    const balances = await readBalances(networkName, address, fetcher);
     write(JSON.stringify(balances, null, 2));
     return 0;
   } catch {

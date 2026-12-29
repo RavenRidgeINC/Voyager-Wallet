@@ -33,9 +33,9 @@ Analisis statis sumber publik · 29 Desember 2026
 | Lingkup | Yang teruji di Voyager | Bukti yang masih diperlukan |
 | --- | --- | --- |
 | Ethereum dan Base | Simulasi biaya terpisah dan pembacaan CLI untuk ETH serta USDC pada satu alamat publik | Uji keterlambatan penyedia, pergantian blok sebelum final, dan tampilan saldo nyata yang terpisah dari simulasi |
-| Bitcoin | Perhitungan hingga satu satoshi | Verifikasi kepemilikan output, alamat kembalian, jenis skrip dan estimasi biaya pada jaringan uji |
-| Solana dan NEAR | Jumlah aset asli dan batas desimal | Uji identitas akun, biaya, hasil eksekusi dan kompatibilitas penanda tangan tiap jaringan |
-| Monero | Angka XMR sintetis | Uji sinkronisasi lokal, pemulihan, saldo terkunci dan saldo yang bisa dibelanjakan dengan data uji |
+| Bitcoin | Pembacaan BTC terkonfirmasi satu alamat dan perhitungan hingga satu satoshi | Verifikasi kepemilikan output, alamat kembalian, jenis skrip dan estimasi biaya pada jaringan uji |
+| Solana dan NEAR | Pembacaan SOL serta akun NEAR bernama dengan angka presisi penuh | Uji identitas akun, biaya, hasil eksekusi dan kompatibilitas penanda tangan tiap jaringan |
+| Monero | RPC lokal terbatas dengan wallet testnet kosong dalam mode offline | Uji sinkronisasi lokal, pemulihan, saldo terkunci dan saldo yang bisa dibelanjakan dengan data uji |
 | Token lain, NFT, staking, swap dan bridge | Belum diterapkan | Tentukan standar aset, hak akses dan uji per operasi sebelum menampilkan fungsi |
 
 [Circle](https://developers.circle.com/stablecoins/usdc-contract-addresses) mencantumkan kontrak USDC berbeda untuk Ethereum dan Base. Demo sengaja menggunakan ID kontrak sintetis. Untuk beberapa akun, kunci posisi harus mencakup jaringan, akun, jenis aset dan kontrak atau mint bila ada. Jika sumber tidak sinkron, tampilkan waktu pembacaan dan status tidak tersedia. Jangan ubah kegagalan menjadi saldo nol.

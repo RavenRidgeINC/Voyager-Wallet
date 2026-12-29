@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; form-action 'none'; base-uri 'none'">
+<title>Voyager Wallet · Saldo live</title>
+<link rel="stylesheet" href="live.css">
+<script defer src="live.js"></script>
+</head>
+<body>
+<main>
+  <header class="topbar">
+    <div class="brand">
+      <svg viewBox="0 0 42 42" width="38" height="38" aria-hidden="true">
+        <rect width="42" height="42" rx="13" fill="#0e383b"/>
+        <path d="M7 11h7l7 15 7-15h7L24 33h-6Z" fill="#b9f987"/>
+        <path d="M17 10h8l-4 9Z" fill="#fff"/>
+      </svg>
+      <strong>Voyager <span>Wallet</span></strong>
+    </div>
+    <nav aria-label="Navigasi Voyager Wallet"><a href="/index.html">Demo offline</a></nav>
+  </header>
+
+  <section class="intro" aria-labelledby="page-title">
+    <h1 id="page-title">Saldo live</h1>
+    <p>Lihat saldo di enam jaringan. Setiap pembacaan berjalan sekali setelah Anda menyetujuinya.</p>
+  </section>
+
+  <p class="launch-note" id="launch-note">Jalankan <code>node dashboard.mjs</code> di folder Voyager Wallet, lalu buka tautan yang tercetak di terminal.</p>
+
+  <div class="workspace">
+    <section class="request-panel" aria-labelledby="request-title">
+      <h2 id="request-title">Periksa saldo</h2>
+      <form id="balance-form" autocomplete="off">
+        <fieldset id="request-fields" disabled aria-labelledby="request-title">
+          <div class="field">
+            <label for="chain">Jaringan</label>
+            <select id="chain" aria-describedby="provider scope">
+              <option value="ethereum">Ethereum</option>
+              <option value="base">Base</option>
+              <option value="bitcoin">Bitcoin</option>
+              <option value="solana">Solana</option>
+              <option value="near">NEAR</option>
+              <option value="monero">Monero</option>
+            </select>
+          </div>
+
+          <div class="field" id="address-field">
+            <div class="field-heading">
+              <label id="address-label" for="address">Alamat publik</label>
+              <button class="example" type="button" id="use-example">Isi contoh</button>
+            </div>
+            <input id="address" type="text" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" maxlength="96" required aria-describedby="address-help address-error">
+            <p id="address-help">Gunakan hanya alamat publik. Jangan masukkan seed phrase atau private key.</p>
+            <p id="address-error" role="alert"></p>
+          </div>
+
+          <div class="disclosure">
+            <p class="disclosure-label">Penyedia data</p>
+            <p><code id="provider">ethereum-rpc.publicnode.com</code></p>
+            <p id="scope">Saldo ETH dan USDC di Ethereum.</p>
+            <p id="privacy">Penyedia menerima alamat publik yang Anda masukkan dan dapat melihat IP koneksi server lokal Anda.</p>
+          </div>
+
+          <label class="consent" for="consent">
+            <input id="consent" type="checkbox" required aria-describedby="provider privacy">
+            <span id="consent-label">Saya setuju mengirim alamat publik ke penyedia di atas untuk satu pembacaan.</span>
+          </label>
+          <button class="primary" type="submit" id="check-balance">Periksa saldo</button>
+        </fieldset>
+      </form>
+    </section>
+
+    <section class="results-panel" aria-labelledby="results-title">
+      <div class="results-heading">
+        <div>
+          <h2 id="results-title">Hasil terakhir</h2>
+          <p>Satu hasil per jaringan, tersimpan selama halaman ini terbuka.</p>
+        </div>
+        <button class="clear" type="button" id="clear-all" disabled>Hapus semua</button>
+      </div>
+      <p class="status" id="status" role="status" aria-atomic="true"></p>
+      <p class="empty" id="empty">Belum ada pembacaan saldo.</p>
+      <ul id="results" class="results" aria-labelledby="results-title" role="list"></ul>
+    </section>
+  </div>
+  <footer>Hanya untuk membaca saldo. Hasil menunjukkan saldo pada waktu pemeriksaan dan tidak diperbarui otomatis.</footer>
+</main>
+</body>
+</html>
