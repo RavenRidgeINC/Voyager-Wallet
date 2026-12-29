@@ -4,17 +4,35 @@
 
 **Prototype for public review.** An audit is required before use with real funds. [Contributing](CONTRIBUTING.md) · [Private reporting](SECURITY.md)
 
-Voyager displays balances from multiple networks in one dashboard with read-only access. A separate simulator uses synthetic balances. Voyager does not generate recovery phrases, import wallet private keys, sign transactions, or send funds.
+Voyager shows balances from several networks in one place, with read-only access. You add public addresses and see what they hold. A separate sample wallet uses synthetic balances. Voyager does not generate recovery phrases, import wallet private keys, sign transactions, or send funds.
+
+![The web app with made-up accounts: the list of accounts in light, and an address as a QR code in dark](docs/images/web-wide.png)
+
+## Web app
+
+The [web app](docs/web.md) is Rust compiled to WebAssembly. It works from phone to desktop width. Add public addresses, check their balances, show an address as a QR code, or try the offline sample wallet with its fee calculator and fake address warning.
+
+```sh
+rustup target add wasm32-unknown-unknown
+cargo install wasm-bindgen-cli --version 0.2.131 --locked
+cargo fetch --locked --target wasm32-unknown-unknown
+scripts/web-build.sh
+python3 -m http.server --directory target/web --bind 127.0.0.1 8080
+```
+
+Accounts are saved in the browser that added them. Opening the page asks no provider for anything. A check starts only after you confirm it, next to the names of the services that will see the addresses and your IP. Solana's public provider refuses requests from web pages, so Solana needs a balance file from the CLI, and so does Monero.
+
+The repository tracks no JavaScript source. `wasm-bindgen` generates the browser bindings during the build, and `index.html` holds the short loader that starts them.
 
 ## Native Android preview
 
-The [Android app](docs/android.md) uses Jetpack Compose and the Rust core through JNI. Select Ethereum, Base, Bitcoin, Solana, NEAR or Monero in the offline demo. **Open snapshot** displays one local file and its reported UTC timestamp. Android does not fetch balances, create wallets or sign transactions.
+The [Android app](docs/android.md) uses Jetpack Compose and the Rust core through JNI. It has the same accounts, address checks, QR codes and sample wallet as the web app. It has no Internet permission, so balances come from local files written by `voyager snapshot`, shown with their reported UTC time. Android does not fetch balances, create wallets or sign transactions.
 
 The preview targets Android 9 and newer on ARM64 and x86-64. [Rebuild the APK and check the test signature](docs/android.md#rebuild-from-a-commit) before installing it on a test device. There is no production signing identity.
 
 ## Rust desktop and CLI
 
-The Linux desktop uses GPUI on X11 and the same dependency-free Rust balance rules as Android. The native dashboard replaces the browser interface and the local HTTP server. The desktop and CLI need no JavaScript runtime.
+The Linux desktop uses GPUI on X11 and the same dependency-free Rust balance rules as Android. The desktop and CLI need no JavaScript runtime and start no local HTTP server.
 
 On Ubuntu 24.04, install Rust using rustup. The toolchain file selects Rust 1.101.0. A working X11 session and Vulkan driver are required to open a window.
 
@@ -83,6 +101,7 @@ The [local adapter](crates/live/src/monero.rs) calls only `get_height` and `get_
 
 ```sh
 scripts/check-native-source.sh
+scripts/sast-web.sh
 cargo fmt --all -- --check
 cargo clippy --workspace --all-targets --frozen --no-deps -- -D warnings
 cargo test --workspace --frozen
