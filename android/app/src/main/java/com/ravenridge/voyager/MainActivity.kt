@@ -16,6 +16,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -78,9 +79,9 @@ private class OpenLocalSnapshot : ActivityResultContracts.OpenDocument() {
 
 @Composable
 private fun WalletApp(resolver: ContentResolver, sessionReady: Boolean) {
-    var selected by remember { mutableStateOf(Network.ETHEREUM) }
+    var selected by rememberSaveable { mutableStateOf(Network.ETHEREUM) }
     var imported by remember { mutableStateOf<Snapshot?>(null) }
-    var hidden by remember { mutableStateOf(false) }
+    var hidden by rememberSaveable { mutableStateOf(false) }
     var importing by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var nativeUnavailable by remember { mutableStateOf(!sessionReady) }

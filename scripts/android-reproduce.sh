@@ -30,13 +30,19 @@ build() (
         echo 'Unexpected runtime permission' >&2
         exit 1
     fi
+    unzip -Z1 "$apk" | grep -E '^lib/.+[.]so$' > "$dir/libraries"
     for abi in arm64-v8a x86_64; do
-        unzip -p "$apk" "lib/$abi/libvoyager_android.so" > "$dir/$abi.so"
-        test -s "$dir/$abi.so"
-        readelf -lW "$dir/$abi.so" | awk '/^  LOAD / { print $NF }' > "$dir/$abi.align"
-        test -s "$dir/$abi.align"
-        if grep -vx '0x4000' "$dir/$abi.align"; then exit 1; fi
+        grep -Fxq "lib/$abi/libvoyager_android.so" "$dir/libraries"
     done
+    while IFS= read -r lib; do
+        unzip -p "$apk" "$lib" > "$dir/lib.so"
+        readelf -lW "$dir/lib.so" | awk '/^  LOAD / { print $NF }' > "$dir/align"
+        test -s "$dir/align"
+        if grep -Evx '0x(4000|8000|10000)' "$dir/align"; then
+            echo "Unexpected ELF alignment in $lib" >&2
+            exit 1
+        fi
+    done < "$dir/libraries"
     cp "$apk" "$dir/unsigned.apk"
 )
 build first

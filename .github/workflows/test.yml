@@ -74,3 +74,27 @@ jobs:
           path: |
             target/voyager-linux.cdx.json
             target/build.sha256
+
+  android:
+    name: Android reproducibility and test signing
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    env:
+      CARGO_BUILD_JOBS: '3'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Prepare the Android SDK and locked Rust sources
+        run: |
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-36' 'build-tools;36.0.0' 'ndk;27.1.12297006'
+          rustup toolchain install 1.101.0 --profile minimal --target aarch64-linux-android,x86_64-linux-android
+          cargo fetch --locked --target aarch64-linux-android --target x86_64-linux-android
+      - name: Compare two unsigned APKs, then verify a disposable signature
+        run: |
+          export VOYAGER_TOOLS="$RUNNER_TEMP/voyager-tools"
+          source scripts/android-tools.sh
+          scripts/android-reproduce.sh
+          out="target/android-evidence/$(git rev-parse HEAD)"
+          scripts/test-android-signing.sh "$out/unsigned.apk" "$out/rebuilt.apk" "$RUNNER_TEMP/test.apk"
+          cat "$out/SHA256SUMS" >> "$GITHUB_STEP_SUMMARY"
