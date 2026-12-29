@@ -6,9 +6,9 @@
 
 Satu tampilan untuk beberapa akun dan jaringan. Tahap ini menguji apakah pengguna bisa memilih jaringan yang tepat dan melihat dampak biaya sebelum mengirim aset.
 
-**Demo offline.** Seluruh akun, kontrak, saldo, dan biaya di aplikasi adalah data sintetis. Tidak ada koneksi blockchain, impor seed, alamat penerimaan, tanda tangan, atau pengiriman dana. Jangan gunakan untuk menyimpan aset.
+**Demo browser** memakai akun, kontrak, saldo, dan biaya sintetis. Demo tidak terhubung ke blockchain. **CLI opsional** membaca saldo publik ETH dan USDC dari satu jaringan yang dipilih per perintah. Keduanya tidak mengimpor seed, menyimpan kunci, menandatangani transaksi, atau mengirim dana.
 
-## Coba langsung
+## Coba demo offline
 
 Buka [index.html](index.html) secara lokal di browser dengan JavaScript aktif. Simpan keempat berkas aplikasi di folder yang sama. Tidak perlu instalasi atau server.
 
@@ -18,10 +18,27 @@ Buka [index.html](index.html) secara lokal di browser dengan JavaScript aktif. S
 
 Jalankan `node --test` untuk menguji perhitungan bilangan bulat, ketelitian desimal, pemisahan jaringan, penolakan input, dan pemuatan API demo. Diuji dengan Node.js 26.13.1.
 
+## Baca saldo publik dengan Node.js
+
+Jalankan `node balances.mjs --help` untuk melihat petunjuk tanpa membuat koneksi. Perintah di bawah memakai alamat publik contoh yang berakhiran `dEaD`. Jangan kirim dana ke alamat ini. Jangan masukkan kunci privat atau frasa pemulihan.
+
+**Privasi** — Perintah yang menyertakan alamat mengirimkannya ke penyedia RPC pilihan dan mengungkap IP koneksi. Argumen juga bisa terlihat di riwayat terminal dan daftar proses. Gunakan hanya alamat yang memang boleh diketahui publik.
+
+```sh
+node balances.mjs ethereum 0x000000000000000000000000000000000000dEaD
+node balances.mjs base 0x000000000000000000000000000000000000dEaD
+```
+
+[balances.mjs](balances.mjs) memakai [PublicNode](https://ethereum.publicnode.com/) untuk Ethereum dan [RPC publik Base](https://docs.base.org/get-started/connect-to-base) untuk Base. Alamat kontrak USDC mengikuti [daftar Circle](https://developers.circle.com/stablecoins/usdc-contract-addresses).
+
+1. Periksa format alamat, kemudian cocokkan `eth_chainId` dengan jaringan pilihan sebelum mengirim alamat. Pemeriksaan format tidak memvalidasi checksum atau kepemilikan.
+2. Ambil nomor blok dengan `eth_blockNumber`. Gunakan nomor yang sama untuk `eth_getBalance` dan `eth_call` pada kontrak USDC.
+3. Cetak JSON berisi `network`, `block`, `ETH`, dan `USDC` sebagai string agar angka tetap presisi. Jika salah satu pembacaan gagal, proses keluar dengan kode 1 tanpa mencetak saldo parsial.
+
+Hasil bergantung pada penyedia RPC. Blok terbaru bisa berubah sebelum final dan layanan publik bisa membatasi permintaan. Pembacaan ini belum terhubung ke tampilan demo. [Tes CLI](balances.test.mjs) memakai respons tiruan dan tidak memanggil layanan eksternal.
+
 ## Batas implementasi
 
 - [core.js](core.js) memuat delapan posisi di enam jaringan, satu akun sintetis per jaringan. Dua fungsi publik menyediakan daftar saldo dan simulasi aritmetika tanpa mengubah saldo.
 - [app.js](app.js) menghubungkan pilihan posisi ke pratinjau. [app.css](app.css) mengatur tampilan responsif.
 - [Analisis arsitektur dan sumber](RESEARCH.md) menjelaskan acuan Rabby, Cake Wallet, dan Meteor, batas lisensi, keputusan yang masih berupa usulan, dan pengujian menuju dukungan jaringan nyata.
-
-Pemeriksaan pertama untuk versi online adalah pembacaan saldo pada alamat publik uji di Ethereum dan Base. Akses ke layanan eksternal bisa mengungkap hubungan antaralamat. Tampilkan penyedia dan jaringan yang akan dihubungi sebelum pengguna mengaktifkannya.

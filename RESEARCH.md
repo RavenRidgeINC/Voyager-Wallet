@@ -32,13 +32,17 @@ Analisis statis sumber publik · 29 Desember 2026
 
 | Lingkup | Yang teruji di Voyager | Bukti yang masih diperlukan |
 | --- | --- | --- |
-| Ethereum dan Base | ETH dan USDC terpisah per jaringan, termasuk pemeriksaan biaya | Baca saldo alamat uji pada blok yang ditentukan, periksa chain ID dan kontrak, cocokkan hasil dengan pembacaan independen |
+| Ethereum dan Base | Simulasi biaya terpisah dan pembacaan CLI untuk ETH serta USDC pada satu alamat publik | Uji keterlambatan penyedia, pergantian blok sebelum final, dan tampilan saldo nyata yang terpisah dari simulasi |
 | Bitcoin | Perhitungan hingga satu satoshi | Verifikasi kepemilikan output, alamat kembalian, jenis skrip dan estimasi biaya pada jaringan uji |
 | Solana dan NEAR | Jumlah aset asli dan batas desimal | Uji identitas akun, biaya, hasil eksekusi dan kompatibilitas penanda tangan tiap jaringan |
 | Monero | Angka XMR sintetis | Uji sinkronisasi lokal, pemulihan, saldo terkunci dan saldo yang bisa dibelanjakan dengan data uji |
 | Token lain, NFT, staking, swap dan bridge | Belum diterapkan | Tentukan standar aset, hak akses dan uji per operasi sebelum menampilkan fungsi |
 
 [Circle](https://developers.circle.com/stablecoins/usdc-contract-addresses) mencantumkan kontrak USDC berbeda untuk Ethereum dan Base. Demo sengaja menggunakan ID kontrak sintetis. Untuk beberapa akun, kunci posisi harus mencakup jaringan, akun, jenis aset dan kontrak atau mint bila ada. Jika sumber tidak sinkron, tampilkan waktu pembacaan dan status tidak tersedia. Jangan ubah kegagalan menjadi saldo nol.
+
+## Verifikasi saldo publik
+
+Pada 29 Desember 2026, CLI membaca ETH dan USDC di alamat contoh berakhiran `dEaD` pada [README](README.md). Hasil dari [PublicNode](https://ethereum.publicnode.com/) di blok Ethereum 26735413 dan [Base](https://docs.base.org/get-started/connect-to-base) di blok Base 76750923 dicocokkan dengan permintaan JSON-RPC terpisah ke `eth.drpc.org` dan `base.drpc.org` pada nomor blok yang sama. Keempat hasil cocok hingga satuan terkecil. Ini memverifikasi dua pembacaan sesaat. CLI tidak melakukan pengecekan lintas penyedia secara otomatis. Menjalankan ulang CLI akan memilih blok terbaru.
 
 ## Metode dan batas
 
