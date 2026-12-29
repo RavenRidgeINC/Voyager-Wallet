@@ -47,7 +47,7 @@ impl Snapshot {
             return Err("Expected named snapshot fields");
         }
         let raw: Input = serde_json::from_slice(&bytes).map_err(|_| "Invalid snapshot format")?;
-        if raw.version != 1 || raw.observed_at == 0 {
+        if raw.version != 1 || !(1..=253_402_300_799).contains(&raw.observed_at) {
             return Err("Invalid snapshot metadata");
         }
         let chain = Chain::parse(&raw.chain).ok_or("Unknown network")?;
@@ -91,6 +91,7 @@ mod tests {
             SAMPLE.replace("BTC", "XMR"),
             SAMPLE.replace("0.00000001", "1e8"),
             SAMPLE.replace("1700000000", "0"),
+            SAMPLE.replace("1700000000", "253402300800"),
             SAMPLE.replace("\"version\":1", "\"version\":2"),
             SAMPLE.replace("\"version\":1", "\"extra\":1,\"version\":1"),
             SAMPLE.to_owned() + &" ".repeat(4096),

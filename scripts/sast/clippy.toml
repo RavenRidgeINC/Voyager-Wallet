@@ -1,0 +1,10 @@
+# Enforce first-party API boundaries at compile time, including re-exports.
+disallowed-methods = [
+    { path = "std::process::Command::new", reason = "Wallet code must not launch child processes." },
+    { path = "std::env::set_var", reason = "Keep process-wide configuration immutable." },
+    { path = "std::env::remove_var", reason = "Keep process-wide configuration immutable." },
+    { path = "std::env::vars", reason = "Read only named settings, never dump the environment." },
+    { path = "std::env::vars_os", reason = "Read only named settings, never dump the environment." },
+    { path = "std::net::TcpListener::bind", reason = "Do not expose an inbound wallet service." },
+    { path = "std::net::UdpSocket::bind", reason = "Wallet lookups use the configured HTTP transports." },
+]

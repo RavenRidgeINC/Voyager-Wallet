@@ -8,16 +8,19 @@ Use a local environment and test data. The public code review does not establish
 
 See the [OWASP control map](docs/controls.md) for implemented safeguards and outstanding release requirements.
 
+See the [static and dynamic security checks](docs/controls.md#static-and-dynamic-security-checks) for scope, local commands and limitations.
+
 ## Current controls
 
-- The browser demo runs offline. The live dashboard runs on a Node server bound to IPv4 loopback and exposes balance lookups only. Open the session link on a trusted device. Keep the terminal out of recordings and the link out of chat. Use a trusted browser.
-- The session token uses 32 bytes of system randomness through `node:crypto`. The server does not start if the random source fails or returns the wrong length. Tests exercise those failure paths. Entropy measurement is outside their scope, and the application does not generate wallet recovery phrases.
-- The local process reads the Monero login only when the operator explicitly selects the login file. Use a dedicated, restricted RPC instance for balance lookups. The application trusts the local machine, operating system, Node, curl, browser, wallet RPC, and data providers. Network identity, lookup time, and values reported by a single provider cannot independently establish consensus.
-- [CI](.github/workflows/test.yml) runs tests without installing npm packages, checks for common package manifests, uses read-only contents permissions, and pins Actions to full commit SHAs. The manifest check can miss third-party code. Anyone with permission to change the workflow can change these CI controls.
+- The GPUI desktop opens in offline demo mode. Live reads require a new confirmation for each request. Imported snapshots cannot start live requests. There is no browser session or local dashboard listener.
+- The Rust transport uses HTTPS for fixed public destinations with a timeout and a bounded response. Redirects and proxy inheritance are disabled. One provider cannot independently establish consensus.
+- Monero accepts only the configured owner-only login file and a fixed local RPC endpoint. Use a dedicated restricted wallet. The local machine, wallet and RPC remain trusted. Never put the login itself in environment variables or command arguments.
+- The Android preview checks OS randomness at startup and stops on errors. This tests availability only. Android has no Internet permission.
+- [CI](.github/workflows/test.yml) checks tracked source paths, fetches the exact public revision without credentials and executes native build commands. File names alone cannot rule out embedded code. Review changes to the checks themselves.
 
 ## Recommendations before a release with custody
 
-These are proposals. Voyager currently has no binary release process or signer.
+Android has a [preview build and APK signing procedure](docs/android.md). CI uses a disposable identity. Voyager has no production release key, wallet signer or authorized release for real funds.
 
 1. **Source changes.** Protect the main branch and release tags. Require CI checks and review by someone other than the author. When there are enough maintainers, require two independent reviewers for changes to signers, updates, dependencies, and release workflows. Dismiss stale approvals after material changes. Keep release credentials out of pull request jobs.
 2. **Dependencies.** Review source, licenses, ownership changes, transitive dependencies, build scripts, and native code. For Rust, commit `Cargo.lock`, use [locked builds](https://doc.rust-lang.org/cargo/commands/cargo-build.html#option-cargo-build---locked), fetch dependencies separately from offline builds, and review changes to features, procedural macros, and `build.rs`. Generate a software bill of materials (SBOM) for each release. Review updates before applying them.
