@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<!-- The hash allows exactly the loader at the end of this file. scripts/web-build.sh stops if they differ. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval' 'sha256-0qLSja75P8IXevRjtyYhjQ/aXN1VkAtGxiyUS0w50FA='; connect-src 'self' https://ethereum-rpc.publicnode.com https://mainnet.base.org https://blockstream.info https://rpc.mainnet.fastnear.com; style-src 'self'; font-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width, viewport-fit=cover, interactive-widget=resizes-content">
+<meta name="referrer" content="no-referrer">
+<meta name="description" content="Watch the balances of your crypto accounts. Voyager never asks for a recovery phrase or private key and can't send.">
+<meta name="theme-color" content="#0f3596" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#122a72" media="(prefers-color-scheme: dark)">
+<title>Voyager Wallet</title>
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="preload" href="fonts/schibsted-grotesk.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="app"><main class="start"><p>Loading Voyager. If nothing happens, reload the page or use a newer browser.</p>
+<noscript><p>Voyager needs JavaScript and WebAssembly. Both are off in this browser.</p></noscript></main></div>
+<!-- The only script in this repository. It starts the file that wasm-bindgen generates from Rust. -->
+<script type="module">
+import start from './voyager.js';
+start().catch(() => { document.querySelector('main').textContent = 'Voyager couldn\'t start. Reload the page or use a newer browser.'; });
+</script>
+</body>
+</html>
