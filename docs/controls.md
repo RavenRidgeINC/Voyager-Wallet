@@ -15,7 +15,7 @@ This is a development prototype. The following mapping covers selected controls 
 
 ## Verify a change
 
-1. Require an independent approval on the current revision and verify the native source policy, Rust and GPUI, and the Android rebuild and signing job. Check which jobs GitHub actually enforces. Review the changes to the workflow and its inputs together. Check that the intended base is up to date. Do not accept a workflow change that removes a gate without an explicit replacement.
+1. Require an independent approval on the current revision and verify all five jobs covering native source policy, Rust and GPUI, Android rebuild and signing, SAST and DAST. Check which jobs GitHub actually enforces. Review the changes to the workflow and its inputs together. Check that the intended base is up to date. Do not accept a workflow change that removes a gate without an explicit replacement.
 2. Compare the Cargo graph and workflow steps with the prior reviewed commit. Run the commands in the README. The inventory includes resolved Linux Cargo packages, including build dependencies. Library hashes are crate archive hashes. OS packages, compiler and final executable are outside the inventory. The accompanying checksum identifies the CI debug build only.
 3. For a release, stop until independent reproducible builds, signing with segregated credentials, verified build provenance, update verification, rollback procedures and a release review are in place. Linux CI includes the inventory and checksums in the job summary. Android CI compares two APKs on one runner and tests a disposable signature. No application binary is published.
 4. Report sensitive problems through [private reporting](../SECURITY.md). Suspend distribution if the integrity of a release cannot be established.
@@ -25,3 +25,32 @@ This is a development prototype. The following mapping covers selected controls 
 The [Compose interface](../android/app/src/main/java/com/ravenridge/voyager/) uses a [JNI bridge](../crates/android-jni/src/bridge.rs) for public balance data and OS randomness readiness. It has no Internet permission. The system picker requests a local file. A document provider still controls the bytes it returns. The app treats amounts and the reported date as unverified.
 
 See the [Android verification procedure](android.md) for input limits, dependency checksums, signing policy and remaining release gates. Keep any future wallet signer separate from APK signing. Evaluate [Android Keystore](https://developer.android.com/privacy-and-security/keystore) and verify hardware support on each supported device before considering sensitive local storage.
+
+## Static and dynamic security checks
+
+Both jobs in [Offline tests](../.github/workflows/test.yml) use the same checked-out revision. They implement selected [OWASP CI/CD controls](https://cheatsheetseries.owasp.org/cheatsheets/CI_CD_Security_Cheat_Sheet.html). They do not test third-party services or establish OWASP certification.
+
+| Job | Scope | Failure conditions |
+| --- | --- | --- |
+| SAST - Rust and Android | [Rust production targets](../scripts/sast-rust.sh), [Clippy API policy](../scripts/sast/clippy.toml), [Android release lint and manifest rules](../scripts/sast-android.py) | Disallowed calls such as process creation and environment enumeration, selected panic and unsafe-code lints, Android errors or Security warnings, an unexpected permission or a missing backup exclusion. A compile-only negative fixture checks policy loading. |
+| DAST - Offline binaries and JNI | [Linux process tests](../scripts/dast.py) and [host JVM fixture](../scripts/dast/NativeWallet.java) | Unexpected exit status, output, network system calls or extra program executions on the tested CLI and desktop paths. JNI failures include an unavailable OS randomness source, accepting demo data as an import or breaking a valid import. |
+
+The production Rust policy excludes test targets so loopback fixtures can run. The existing workspace job still runs Clippy on all targets. Android Lint may report additional non-security warnings, including incompatible AndroidX lifecycle lint extensions. Inspect those warnings separately. The packaged APK permission check also runs in the Android build job.
+
+The dynamic suite uses synthetic inputs in a temporary directory and clears inherited application settings. Linux strace follows the CLI and desktop processes and denies socket creation during these tests. A failed socket attempt also fails the job. This is a regression check for the exercised paths, not a network sandbox for arbitrary code. The JVM loads the Linux build of the JNI library. It does not run Compose, emulate Android, measure entropy, or exercise live providers. The application has no dashboard HTTP listener to scan.
+
+### Run locally
+
+Use the Linux dependencies from the README, the [Android build environment](android.md#rebuild-from-a-commit), JDK 21, Python 3.11+ and strace. Linux must allow tracing child processes. Run from the repository root with the default Cargo target directory. No user account, RPC service, private key or signing identity is required.
+
+```bash
+cargo fetch --locked --target x86_64-unknown-linux-gnu
+scripts/sast-rust.sh
+"$GRADLE" -p android --no-daemon --no-build-cache --dependency-verification strict \
+  --console plain :app:lintRelease -x :app:buildRust
+python3 scripts/sast-android.py
+cargo build --frozen --workspace
+python3 scripts/dast.py
+```
+
+The lint step skips JNI packaging. The separate Android rebuild job compiles both device ABIs. The release lint report is generated at `android/app/build/reports/lint-results-release.xml`. Keep reports and traces local because they can contain file paths.

@@ -8,6 +8,8 @@ Use a local environment and test data. The public code review does not establish
 
 See the [OWASP control map](docs/controls.md) for implemented safeguards and outstanding release requirements.
 
+See the [static and dynamic security checks](docs/controls.md#static-and-dynamic-security-checks) for scope, local commands and limitations.
+
 ## Current controls
 
 - The GPUI desktop opens in offline demo mode. Live reads require a new confirmation for each request. Imported snapshots cannot start live requests. There is no browser session or local dashboard listener.

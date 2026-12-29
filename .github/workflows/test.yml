@@ -26,12 +26,13 @@ jobs:
     name: Rust and GPUI
     runs-on: ubuntu-24.04
     timeout-minutes: 30
-    env:
+    env: &linux_env
       CARGO_INCREMENTAL: '0'
       CARGO_BUILD_JOBS: '3'
     steps:
       - *checkout
-      - name: Prepare the pinned compiler and Linux build dependencies
+      - &linux_build
+        name: Prepare the pinned compiler and Linux build dependencies
         run: |
           sudo apt-get update
           sudo apt-get install --no-install-recommends -y pkg-config libfontconfig1-dev libxkbcommon-x11-dev libxcb1-dev libx11-xcb-dev libvulkan-dev
@@ -70,6 +71,46 @@ jobs:
             echo '```'
             echo '</details>'
           } >> "$GITHUB_STEP_SUMMARY"
+
+  sast:
+    name: SAST - Rust and Android
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    env: *linux_env
+    steps:
+      - *checkout
+      - *linux_build
+      - name: Enforce Rust production API and error handling policies
+        run: |
+          cargo fetch --locked --target x86_64-unknown-linux-gnu
+          scripts/sast-rust.sh
+      - name: Analyze release Kotlin, resources and manifest
+        run: |
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-36' 'build-tools;36.0.0' 'ndk;27.1.12297006'
+          export VOYAGER_TOOLS="$RUNNER_TEMP/voyager-tools"
+          source scripts/android-tools.sh
+          # Release lint reads the Kotlin and XML sources. The Android job builds both native ABIs.
+          "$GRADLE" -p android --no-daemon --no-build-cache --dependency-verification strict \
+              --console plain :app:lintRelease -x :app:buildRust
+          python3 scripts/sast-android.py
+
+  dast:
+    name: DAST - Offline binaries and JNI
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env: *linux_env
+    steps:
+      - *checkout
+      - *linux_build
+      - name: Build local test subjects from the locked graph
+        run: |
+          sudo apt-get install --no-install-recommends -y strace
+          cargo fetch --locked --target x86_64-unknown-linux-gnu
+          cargo build --frozen --workspace
+      - name: Verify offline behavior, private diagnostics and host JNI calls
+        run: |
+          export PATH="$JAVA_HOME_21_X64/bin:$PATH"
+          python3 scripts/dast.py
 
   android:
     name: Android reproducibility and test signing

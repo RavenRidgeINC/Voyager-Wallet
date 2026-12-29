@@ -14,6 +14,10 @@ Expect **Imported snapshot**, **0.00000001 BTC** and **Nov 14, 2023, 22:13:20 UT
 
 The [Compose UI](../android/app/src/main/java/com/ravenridge/voyager/MainActivity.kt) reads a user-selected content URI on an I/O dispatcher. The application requests local files, has no Internet permission and retains no file access grant. A provider may return arbitrary data. The [JNI layer](../crates/android-jni/src/lib.rs) checks the envelope, timestamp and exact decimal strings using the shared Rust rules. An accepted snapshot does not authenticate the provider, account, freshness or ownership.
 
+## Backup policy
+
+The manifest disables backups. [Legacy backup rules](../android/app/src/main/res/xml/backup_rules.xml) exclude app data on Android 9 through 11. [Android 12 and later rules](../android/app/src/main/res/xml/data_extraction_rules.xml) separately exclude cloud backup and device transfer. Android documents [manufacturer differences in transfer behavior](https://developer.android.com/identity/data/autobackup). Verify the policy on supported devices before relying on it for sensitive data.
+
 ## Rebuild from a commit
 
 Use Linux x86-64, a clean checkout of a reviewed commit, rustup, the Android command-line tools, Bash, Git, curl, unzip, OpenSSL, binutils and the standard build tools. Set `ANDROID_HOME` to your Android SDK. Accept the SDK licenses on the build machine. The bootstrap script checks SHA-256 before unpacking Temurin 21.0.13.1+2 and Gradle 9.9.4.
