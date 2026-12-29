@@ -11,10 +11,11 @@ crate-type = ["cdylib", "rlib"]
 [dependencies]
 getrandom = "0.4"
 jni = { version = "0.22", default-features = false }
-serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 voyager-core = { path = "../wallet-core" }
+voyager-drawing = { path = "../drawing" }
+voyager-formats = { path = "../formats" }
 
 [lints.rust]
-# JNI needs named exports. Only the three export attributes allow this lint.
+# JNI needs named exports. Only the attributes on the 15 exports in bridge.rs allow this lint.
 unsafe_code = "deny"

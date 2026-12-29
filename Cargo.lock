@@ -5446,9 +5446,10 @@ version = "0.1.0"
 dependencies = [
  "getrandom 0.4.4",
  "jni",
- "serde",
  "serde_json",
  "voyager-core",
+ "voyager-drawing",
+ "voyager-formats",
 ]
 
 [[package]]

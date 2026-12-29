@@ -76,11 +76,29 @@ def offline(work):
                payload=json.dumps(dict(SAMPLE, address=MARKER)), error="Invalid snapshot format")
 
 
+def exports(kotlin, java):
+    """Names and types of the app's exports, which the fixture has to declare in the same way."""
+    kotlin = re.sub(r"/\*.*?\*/", "", kotlin, flags=re.S)
+    app = {name: [result, *re.findall(r"\w+: (\w+)", args)]
+           for name, args, result in re.findall(r"external fun (\w+)\((.*?)\): (\w+)", kotlin, re.S)}
+    names = {"FloatArray": "float[]", "String": "String"}
+    app = {name: [names.get(kind, kind.lower()) for kind in kinds] for name, kinds in app.items()}
+    fixture = {name: [result, *re.findall(r"([\w\[\]]+) \w+", args)]
+               for result, name, args in re.findall(r" native ([\w\[\]]+) (\w+)\((.*?)\);", java, re.S)}
+    require(len(app) == kotlin.count("external fun") > 0 and app == fixture,
+            "JNI fixture does not match the app's exports")
+    return set(app)
+
+
 def jni(work):
     source = ROOT / "scripts/dast/NativeWallet.java"
+    contract = ROOT / "android/app/src/main/java/com/ravenridge/voyager/NativeWallet.kt"
+    expected = exports(contract.read_text(encoding="utf-8"), source.read_text(encoding="utf-8"))
     for tool, args in [
         ("javac", ["-d", work, source]),
+        # The JVM writes down each native method when it is called for the first time.
         ("java", ["--enable-native-access=ALL-UNNAMED", f"-Djava.library.path={BIN}",
+                  "-Xlog:jni+resolve=debug:file=calls:none",
                   "-cp", work, "com.ravenridge.voyager.NativeWallet"]),
     ]:
         executable = shutil.which(tool)
@@ -89,7 +107,10 @@ def jni(work):
                                 env={"HOME": str(work), "PATH": os.defpath, "LANG": "C"})
         require(result.returncode == 0 and not result.stdout and not result.stderr,
                 f"{tool}: unexpected output or failure in host JNI fixture")
-    print("PASS host JVM session, demo and import policy")
+    called = set(re.findall(r"Dynamic-linking native method com\.ravenridge\.voyager\.NativeWallet\.(\w+) ",
+                            (work / "calls").read_text(encoding="utf-8")))
+    require(called == expected, f"JNI fixture never called {sorted(expected - called)}")
+    print(f"PASS host JVM calls to all {len(called)} exports, with valid and bad input")
 
 
 if __name__ == "__main__":
