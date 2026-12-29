@@ -9,10 +9,12 @@ workspace = true
 
 [dependencies]
 voyager-core = { path = "../wallet-core" }
+voyager-formats = { path = "../formats" }
 serde_json = "1"
-bs58 = { version = "0.5", features = ["check"] }
-bech32 = "0.11"
 num-bigint = "0.4"
+
+# The browser brings its own transport and never talks to a local Monero wallet.
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 ureq = { version = "3", default-features = false, features = ["rustls"] }
 http-auth = { version = "0.1", default-features = false, features = ["digest-scheme"] }
 rustix = { version = "1", features = ["fs", "process"] }

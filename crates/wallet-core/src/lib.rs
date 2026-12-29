@@ -1,5 +1,9 @@
+mod amount;
 mod preview;
-pub use preview::{Preview, preview};
+mod sample;
+pub use amount::{grouped, sum};
+pub use preview::{Preview, fee, most, preview};
+pub use sample::{SAMPLE_ACCOUNTS, SampleAccount, sample_cents};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Chain {
@@ -22,14 +26,18 @@ impl Chain {
     ];
 
     pub fn parse(id: &str) -> Option<Self> {
-        match id {
-            "ethereum" => Some(Self::Ethereum),
-            "base" => Some(Self::Base),
-            "bitcoin" => Some(Self::Bitcoin),
-            "solana" => Some(Self::Solana),
-            "near" => Some(Self::Near),
-            "monero" => Some(Self::Monero),
-            _ => None,
+        Self::ALL.into_iter().find(|chain| chain.id() == id)
+    }
+
+    /// The name used in files and commands. `parse` reads it back.
+    pub fn id(self) -> &'static str {
+        match self {
+            Self::Ethereum => "ethereum",
+            Self::Base => "base",
+            Self::Bitcoin => "bitcoin",
+            Self::Solana => "solana",
+            Self::Near => "near",
+            Self::Monero => "monero",
         }
     }
 
@@ -100,19 +108,10 @@ pub fn validate(chain: Chain, balances: &[Balance]) -> Result<(), &'static str> 
 }
 
 fn raw_units(amount: &str, decimals: usize, max_units: &str) -> Result<String, &'static str> {
-    let (whole, fraction) = amount.split_once('.').unwrap_or((amount, ""));
     let max_whole_digits = max_units.len().saturating_sub(decimals).max(1);
-    if whole.is_empty()
-        || whole.len() > max_whole_digits
-        || (whole.len() > 1 && whole.starts_with('0'))
-        || !whole.bytes().all(|byte| byte.is_ascii_digit())
-        || amount.ends_with('.')
-        || fraction.len() > decimals
-        || fraction.ends_with('0')
-        || !fraction.bytes().all(|byte| byte.is_ascii_digit())
-    {
-        return Err("Invalid balance amount");
-    }
+    let (whole, fraction) = amount::digits(amount)
+        .filter(|(whole, fraction)| whole.len() <= max_whole_digits && fraction.len() <= decimals)
+        .ok_or("Invalid balance amount")?;
 
     let units = format!("{whole}{fraction:0<decimals$}");
     if exceeds_units(&units, max_units) {
@@ -161,6 +160,7 @@ mod tests {
         ];
         for (chain, (id, name, provider)) in Chain::ALL.into_iter().zip(metadata) {
             assert_eq!(Chain::parse(id), Some(chain));
+            assert_eq!(chain.id(), id);
             assert_eq!(chain.name(), name);
             assert_eq!(chain.provider(), provider);
         }

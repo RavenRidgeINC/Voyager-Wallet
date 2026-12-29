@@ -15,6 +15,16 @@ fn units(input: &str, decimals: usize) -> Result<u128, String> {
     if input.is_empty() || input.len() > 128 || input.ends_with(['.', ',']) {
         return Err(format_error.into());
     }
+    let thousands = input.split_once(',').is_some_and(|(whole, rest)| {
+        rest.contains(['.', ',']) || (rest.len() == 3 && !matches!(whole, "" | "0"))
+    });
+    if thousands
+        && input
+            .bytes()
+            .all(|v| v.is_ascii_digit() || matches!(v, b',' | b'.'))
+    {
+        return Err("Write thousands without a comma, such as 1240.75.".into());
+    }
     let (whole, fraction) = input.split_once(['.', ',']).unwrap_or((input, ""));
     if !whole
         .bytes()
@@ -43,8 +53,9 @@ fn display(value: u128, decimals: usize) -> String {
         .to_owned()
 }
 
-pub fn preview(chain: Chain, symbol: &str, amount: &str) -> Result<Preview, String> {
-    let (native, native_decimals, fee) = match (chain, symbol) {
+/// Native coin, its decimals and the fixed fee for sending this coin.
+fn network_fee(chain: Chain, symbol: &str) -> Option<(&'static str, usize, u128)> {
+    Some(match (chain, symbol) {
         (Chain::Bitcoin, "BTC") => ("BTC", 8, 1_500),
         (Chain::Ethereum, "ETH") => ("ETH", 18, 420_000_000_000_000),
         (Chain::Ethereum, "USDC") => ("ETH", 18, 1_260_000_000_000_000),
@@ -53,8 +64,12 @@ pub fn preview(chain: Chain, symbol: &str, amount: &str) -> Result<Preview, Stri
         (Chain::Solana, "SOL") => ("SOL", 9, 5_000),
         (Chain::Near, "NEAR") => ("NEAR", 24, 100_000_000_000_000_000_000),
         (Chain::Monero, "XMR") => ("XMR", 12, 30_000_000),
-        _ => return Err("Asset not found.".into()),
-    };
+        _ => return None,
+    })
+}
+
+pub fn preview(chain: Chain, symbol: &str, amount: &str) -> Result<Preview, String> {
+    let (native, native_decimals, fee) = network_fee(chain, symbol).ok_or("Asset not found.")?;
     let token = symbol != native;
     let decimals = if token { 6 } else { native_decimals };
     let spend = units(amount, decimals)?;
@@ -90,6 +105,28 @@ pub fn preview(chain: Chain, symbol: &str, amount: &str) -> Result<Preview, Stri
         fee: display(fee, native_decimals),
         fee_symbol: native,
     })
+}
+
+/// The fixed fee for sending this coin, also when the sample account cannot pay it, and the coin it is paid in.
+pub fn fee(chain: Chain, symbol: &str) -> Option<(String, &'static str)> {
+    let (native, decimals, fee) = network_fee(chain, symbol)?;
+    Some((display(fee, decimals), native))
+}
+
+/// The most the sample account can send after keeping back its own fee. `None` for a coin it does not hold.
+///
+/// A token is returned in full even when the native coin cannot pay its fee, so `preview` can name what is missing.
+pub fn most(chain: Chain, symbol: &str) -> Option<String> {
+    let (native, decimals, fee) = network_fee(chain, symbol)?;
+    let token = symbol != native;
+    // Monero lists its total first. Only the unlocked part can be sent.
+    let limit = usize::from(token || chain == Chain::Monero);
+    let balance = demo(chain).into_iter().nth(limit)?.amount;
+    if token {
+        return Some(balance);
+    }
+    let sendable = units(&balance, decimals).ok()?.saturating_sub(fee);
+    Some(display(sendable, decimals))
 }
 
 #[cfg(test)]
@@ -154,9 +191,69 @@ mod tests {
                 .contains("0.00004 more ETH")
         );
         assert!(preview(Chain::Bitcoin, "USDC", "1").is_err());
+        // Three digits after a comma are thousands, unless nothing stands before it.
+        assert_eq!(
+            preview(Chain::Ethereum, "USDC", "0,125").unwrap().amount,
+            "0.125"
+        );
+        assert_eq!(
+            preview(Chain::Ethereum, "USDC", "1.240").unwrap().amount,
+            "1.24"
+        );
     }
     #[test]
+    fn fee_is_known_even_when_it_cannot_be_paid() {
+        assert!(preview(Chain::Base, "USDC", "1").is_err());
+        assert_eq!(fee(Chain::Base, "USDC"), Some(("0.00008".into(), "ETH")));
+        assert_eq!(fee(Chain::Bitcoin, "BTC"), Some(("0.000015".into(), "BTC")));
+        assert_eq!(fee(Chain::Bitcoin, "ETH"), None);
+    }
+    #[test]
+    fn most_is_the_largest_amount_that_still_covers_its_own_fee() {
+        for (chain, symbol, amount, one_more) in [
+            (Chain::Ethereum, "ETH", "1.24458", "1.244580000000000001"),
+            (Chain::Ethereum, "USDC", "1240.75", "1240.750001"),
+            (Chain::Base, "ETH", "0.00002", "0.000020000000000001"),
+            (Chain::Bitcoin, "BTC", "0.084185", "0.08418501"),
+            (Chain::Solana, "SOL", "12.749995", "12.749995001"),
+            (
+                Chain::Near,
+                "NEAR",
+                "48.4999",
+                "48.499900000000000000000001",
+            ),
+            (Chain::Monero, "XMR", "2.49997", "2.499970000001"),
+        ] {
+            assert_eq!(most(chain, symbol).as_deref(), Some(amount));
+            assert_eq!(preview(chain, symbol, amount).unwrap().amount, amount);
+            assert!(preview(chain, symbol, one_more).is_err(), "{chain:?}");
+        }
+        // The fee error, not a zero, tells people what this account is missing.
+        assert_eq!(most(Chain::Base, "USDC").as_deref(), Some("356.4"));
+        assert!(
+            preview(Chain::Base, "USDC", "356.4")
+                .unwrap_err()
+                .contains("0.00004 more ETH")
+        );
+        for (chain, symbol) in [
+            (Chain::Bitcoin, "USDC"),
+            (Chain::Monero, "XMR total"),
+            (Chain::Ethereum, "eth"),
+            (Chain::Near, ""),
+        ] {
+            assert_eq!(most(chain, symbol), None);
+        }
+    }
+
+    #[test]
     fn rejects_ambiguous_invalid_and_excess_amounts() {
+        for grouped in ["1,240", "1,240.75", "1,240,000"] {
+            assert!(
+                preview(Chain::Ethereum, "USDC", grouped)
+                    .unwrap_err()
+                    .contains("without a comma")
+            );
+        }
         for bad in [
             "",
             "-1",

@@ -1,0 +1,11 @@
+[package]
+name = "voyager-drawing"
+version = "0.1.0"
+edition.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+voyager-core = { path = "../wallet-core" }
