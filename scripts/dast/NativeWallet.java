@@ -9,6 +9,7 @@ public final class NativeWallet {
     private native String inspectAddress(String text);
     private native String normalizeAddress(String chain, String text);
     private native int compareAddresses(String chain, String first, String second);
+    private native String previews(String addresses);
     private native String preview(String chain, String symbol, String amount);
     private native String most(String chain, String symbol);
     private native String fee(String chain, String symbol);
@@ -64,6 +65,7 @@ public final class NativeWallet {
         check(compareAddresses("base", EVM, EVM.toLowerCase()) == 1, "Same address");
         check(compareAddresses("base", EVM, "0x5aa" + "0".repeat(33) + "aaed") == 0, "Other address");
         check(compareAddresses("base", EVM, "0x5aa" + "0".repeat(33) + "eaed") == 2, "Lookalike");
+        same(previews(EVM + " sample.near"), "0x5aAe\u2026eAed sample.near", "Short addresses");
     }
 
     private void sampleWallet() {
@@ -122,6 +124,7 @@ public final class NativeWallet {
             check(bad == null || bad.length() > 106 ? qr(bad).isEmpty() : !qr(bad).isEmpty(), "QR limit");
         }
         check(grouped(bad) != null, "Bad grouping");
+        check(previews(bad) != null, "Bad short addresses");
         check(planet(bad, 60, 1, 1, false, 0).length == 0, "Bad planet");
     }
 }

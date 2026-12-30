@@ -197,6 +197,11 @@ fn the_sample_wallet_crosses_with_exact_amounts() {
     assert_eq!(sum("1240.75 356.4").as_deref(), Some("1597.15"));
     assert_eq!(sum("").as_deref(), Some("0"));
     assert_eq!(sum("1 x"), None);
+
+    let address = "0x52908400098527886E0F7030069857D2E4169EE7";
+    let shown = previews(&format!("{address} sample.near"));
+    assert_eq!(shown, "0x5290…9EE7 sample.near");
+    assert_eq!(previews(""), "");
 }
 
 #[test]

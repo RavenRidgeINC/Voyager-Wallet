@@ -6,8 +6,8 @@ use voyager_formats::MAX_SNAPSHOT_BYTES;
 
 use super::{
     NO_PREVIEW, UNRECOGNIZED, compare_addresses, demo_snapshot, fee, inspect_address, most,
-    normalize_address, planet, preview, qr_modules, sample_accounts, sample_cents, session_ready,
-    sum, validate_snapshot,
+    normalize_address, planet, preview, previews, qr_modules, sample_accounts, sample_cents,
+    session_ready, sum, validate_snapshot,
 };
 
 // Longest input each kind of argument can need. Anything longer gets the fallback.
@@ -15,7 +15,7 @@ const MAX_CHAIN_BYTES: usize = 8;
 const MAX_SYMBOL_BYTES: usize = 16;
 const MAX_AMOUNT_BYTES: usize = 256;
 const MAX_TEXT_BYTES: usize = 4096;
-const MAX_SUM_BYTES: usize = 65_536;
+const MAX_LIST_BYTES: usize = 65_536;
 
 fn read_string(env: &mut Env<'_>, input: &JString<'_>, max_bytes: usize) -> Result<Option<String>> {
     // UTF-16 code-unit count is a lower bound on UTF-8 length. Check it before
@@ -187,6 +187,19 @@ pub extern "system" fn Java_com_ravenridge_voyager_NativeWallet_compareAddresses
 
 #[allow(unsafe_code, reason = "JNI requires a stable export name")]
 #[unsafe(no_mangle)]
+pub extern "system" fn Java_com_ravenridge_voyager_NativeWallet_previews<'local>(
+    mut env: EnvUnowned<'local>,
+    _this: JObject<'local>,
+    addresses: JString<'local>,
+) -> JString<'local> {
+    text_or(&mut env, "", |env| {
+        let addresses = read_string(env, &addresses, MAX_LIST_BYTES)?;
+        Ok(addresses.map(|addresses| previews(&addresses)))
+    })
+}
+
+#[allow(unsafe_code, reason = "JNI requires a stable export name")]
+#[unsafe(no_mangle)]
 pub extern "system" fn Java_com_ravenridge_voyager_NativeWallet_preview<'local>(
     mut env: EnvUnowned<'local>,
     _this: JObject<'local>,
@@ -258,7 +271,7 @@ pub extern "system" fn Java_com_ravenridge_voyager_NativeWallet_sum<'local>(
     amounts: JString<'local>,
 ) -> JString<'local> {
     text_or(&mut env, "", |env| {
-        let amounts = read_string(env, &amounts, MAX_SUM_BYTES)?;
+        let amounts = read_string(env, &amounts, MAX_LIST_BYTES)?;
         Ok(amounts.and_then(|amounts| sum(&amounts)))
     })
 }

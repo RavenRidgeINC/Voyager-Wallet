@@ -30,6 +30,10 @@ pub enum Likeness {
 
 /// Longer than any address, so nothing slow runs on a pasted document.
 const MAX_ADDRESS_BYTES: usize = 128;
+/// Shown whole. Most account names fit.
+const MAX_WHOLE: usize = 20;
+/// How much of each end a preview shows, not counting what all addresses of a kind start or end with.
+const PREVIEW_END: usize = 4;
 const BASE58: &[u8] = b"123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
 
 pub fn inspect(text: &str) -> Inspection {
@@ -98,6 +102,56 @@ pub fn compare(chain: Chain, a: &str, b: &str) -> Likeness {
     } else {
         Likeness::Different
     }
+}
+
+/// Addresses short enough for a list, in the same order: `0x5290…9EE7`. Different ones never look the same.
+/// If their ends match, as in address poisoning, both show more.
+pub fn previews(addresses: &[&str]) -> Vec<String> {
+    let of = |address: &&str| {
+        let letters: Vec<_> = address.chars().collect();
+        let start = PREVIEW_END + kind(address).len();
+        let ending = [".near", ".tg"]
+            .into_iter()
+            .find(|end| address.ends_with(end));
+        let end = PREVIEW_END + ending.map_or(0, str::len);
+        // How much longer both ends have to be to tell these two apart.
+        let shared = |other: &&str| {
+            let starts = address.chars().zip(other.chars());
+            let ends = address.chars().rev().zip(other.chars().rev());
+            let first = starts.take_while(|(a, b)| a.eq_ignore_ascii_case(b));
+            let last = ends.take_while(|(a, b)| a.eq_ignore_ascii_case(b));
+            let first = (first.count() + 1).saturating_sub(start);
+            first.min((last.count() + 1).saturating_sub(end))
+        };
+        let others = addresses
+            .iter()
+            .filter(|other| !same_letters(address, other));
+        let more = others.map(shared).max().unwrap_or(0);
+        let (start, end) = (start + more, end + more);
+        if letters.len() <= MAX_WHOLE.max(start + end + 1) {
+            return (*address).to_owned();
+        }
+        let first = letters[..start].iter();
+        let last = letters[letters.len() - end..].iter();
+        first.chain(['…'].iter()).chain(last).collect()
+    };
+    addresses.iter().map(of).collect()
+}
+
+/// Whether both are one address. Only EVM addresses mean the same in any letter case.
+fn same_letters(a: &str, b: &str) -> bool {
+    a == b || (kind(a) == "0x" && a.eq_ignore_ascii_case(b))
+}
+
+/// What all addresses of a kind start with, so it tells nobody which one it is.
+fn kind(address: &str) -> &str {
+    let mut known = ["0x", "bc1q", "bc1p"].into_iter();
+    let starts = |prefix: &&str| {
+        address
+            .get(..prefix.len())
+            .is_some_and(|start| start.eq_ignore_ascii_case(prefix))
+    };
+    known.find(starts).unwrap_or("")
 }
 
 /// Recovery phrases and private keys have no place in Voyager. This is a guess, not a guarantee.
@@ -287,12 +341,7 @@ fn alike(chain: Chain, a: &str, b: &str) -> bool {
     }
     let ends = |text: &str| {
         let text = text.to_ascii_lowercase();
-        let body = text
-            .strip_prefix("0x")
-            .or_else(|| text.strip_prefix("bc1q"))
-            .or_else(|| text.strip_prefix("bc1p"))
-            .unwrap_or(&text)
-            .as_bytes();
+        let body = &text.as_bytes()[kind(&text).len()..];
         let (start, end) = (body.len().min(3), body.len().saturating_sub(4));
         (body[..start].to_vec(), body[end..].to_vec())
     };

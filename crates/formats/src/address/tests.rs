@@ -508,3 +508,59 @@ fn lookalikes_share_their_ends_or_are_nearly_the_same_name() {
         assert_eq!(compare(chain, b, a), expected, "{b} {a}");
     }
 }
+
+#[test]
+fn a_preview_shows_both_ends_and_short_names_whole() {
+    let all = [
+        EIP55[4],
+        BITCOIN[5],
+        "bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4",
+        "sample.near",
+        "twenty-letters1.near",
+        "more-than-20-letters.near",
+        "more-than-20-letters-too.tg",
+        "",
+    ];
+    let shown = previews(&all);
+    let short = |address: &str, start| {
+        let end = &address[address.len() - 4..];
+        format!("{}…{end}", &address[..start])
+    };
+    assert_eq!(shown[0], short(EIP55[4], 6));
+    assert_eq!(shown[1], short(BITCOIN[5], 4));
+    assert_eq!(shown[2], "bc1qw508…f3t4");
+    assert_eq!(
+        shown[3..],
+        [
+            "sample.near",
+            "twenty-letters1.near",
+            "more…ters.near",
+            "more…-too.tg",
+            ""
+        ]
+    );
+    assert!(previews(&[]).is_empty());
+}
+
+#[test]
+fn different_addresses_never_have_the_same_preview() {
+    // Lookalikes: the same start and end, then ever longer ones.
+    let one = "0x52908400098527886E0F7030069857D2E4169EE7";
+    let other = "0x5290aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa9ee7";
+    assert_eq!(
+        previews(&[one, other, EIP55[4]])[..2],
+        ["0x52908…69EE7", "0x5290a…a9ee7"]
+    );
+    for at in 2..one.len() {
+        let mut other = one.to_owned();
+        other.replace_range(at..=at, if &one[at..=at] == "1" { "2" } else { "1" });
+        let shown = previews(&[one, &other]);
+        assert!(!shown[0].eq_ignore_ascii_case(&shown[1]), "{shown:?}");
+    }
+    // Only the letter case differs, which is another account on Solana.
+    let shown = previews(&[SOLANA[1], &SOLANA[1].to_lowercase()]);
+    assert_ne!(shown[0], shown[1]);
+    // One address on two networks is no reason to show more, in any letter case.
+    let shown = previews(&[one, one, &one.to_lowercase()]);
+    assert_eq!(shown, ["0x5290…9EE7", "0x5290…9EE7", "0x5290…9ee7"]);
+}

@@ -22,6 +22,12 @@ internal object NativeWallet {
     /** 0 different, 1 the same, 2 a lookalike. */
     external fun compareAddresses(chain: String, first: String, second: String): Int
 
+    /**
+     * Short forms such as `0x5290…9EE7`, in the same order. Addresses and results are separated by spaces.
+     * Different addresses in the list never look the same. An empty string if the list is too long.
+     */
+    external fun previews(addresses: String): String
+
     /** `{"amount","remaining","fee","fee_symbol"}` or `{"error"}`. Sample balances and fixed fees. */
     external fun preview(chain: String, symbol: String, amount: String): String
 

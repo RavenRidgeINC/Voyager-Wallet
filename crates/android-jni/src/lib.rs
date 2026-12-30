@@ -61,6 +61,11 @@ fn compare_addresses(chain: &str, first: &str, second: &str) -> i32 {
     }
 }
 
+fn previews(addresses: &str) -> String {
+    let addresses: Vec<_> = addresses.split_whitespace().collect();
+    voyager_formats::previews(&addresses).join(" ")
+}
+
 fn preview(chain: &str, symbol: &str, amount: &str) -> Option<String> {
     let result = match voyager_core::preview(Chain::parse(chain)?, symbol, amount) {
         Ok(item) => json!({
