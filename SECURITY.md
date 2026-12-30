@@ -12,10 +12,12 @@ See the [static and dynamic security checks](docs/controls.md#static-and-dynamic
 
 ## Current controls
 
-- The GPUI desktop opens in offline demo mode. Live reads require a new confirmation for each request. Imported snapshots cannot start live requests. There is no browser session or local dashboard listener.
+- The GPUI desktop opens in offline demo mode. Live reads require a new confirmation for each request. Imported snapshots cannot start live requests. There is no local dashboard listener.
 - The Rust transport uses HTTPS for fixed public destinations with a timeout and a bounded response. Redirects and proxy inheritance are disabled. One provider cannot independently establish consensus.
 - Monero accepts only the configured owner-only login file and a fixed local RPC endpoint. Use a dedicated restricted wallet. The local machine, wallet and RPC remain trusted. Never put the login itself in environment variables or command arguments.
-- The Android preview checks OS randomness at startup and stops on errors. This tests availability only. Android has no Internet permission.
+- The web app sends nothing until the person chooses to check an account, and names the provider first. A Content Security Policy limits scripts to the site itself and requests to four fixed providers. CI checks [which scripts](docs/controls.md#javascript) the built site contains. Accounts and their last balances are kept in the browser's local storage. Anyone with access to that browser profile, and any script served from the same origin, can read them. Host the app on its own origin with the headers in [its guide](docs/web.md).
+- Pasted addresses are checked against each network's built-in checksum where it has one. Text that looks like a recovery phrase or private key is cleared. That check is a guess and will miss some.
+- The Android preview checks OS randomness at startup and stops on errors. This tests availability only. Android has no Internet permission. Accounts and opened balance files stay in app-private storage that is excluded from backups.
 - [CI](.github/workflows/test.yml) checks tracked source paths, fetches the exact public revision without credentials and executes native build commands. File names alone cannot rule out embedded code. Review changes to the checks themselves.
 
 ## Recommendations before a release with custody

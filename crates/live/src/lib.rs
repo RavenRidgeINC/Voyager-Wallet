@@ -1,9 +1,15 @@
 //! One-shot, read-only balance requests. The renderer decides when the user consents.
+#[cfg(not(target_arch = "wasm32"))]
 mod monero;
+#[cfg(not(target_arch = "wasm32"))]
+mod native;
 mod public;
+#[cfg(not(target_arch = "wasm32"))]
 mod transport;
 
-use std::time::{SystemTime, UNIX_EPOCH};
+#[cfg(not(target_arch = "wasm32"))]
+pub use native::lookup;
+pub use serde_json::Value;
 use voyager_core::{Balance, Chain, validate};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -19,6 +25,39 @@ pub struct Reading {
     pub observed_at: u64,
 }
 
+impl Reading {
+    /// Nothing from a provider reaches the interface without the shared balance rules.
+    fn checked(
+        chain: Chain,
+        (height, balances): (String, Vec<Balance>),
+        observed_at: u64,
+    ) -> Result<Self, Error> {
+        validate(chain, &balances).map_err(|_| Error::Unavailable)?;
+        if !(1..=253_402_300_799).contains(&observed_at) {
+            return Err(Error::Unavailable);
+        }
+        Ok(Self {
+            height,
+            balances,
+            observed_at,
+        })
+    }
+}
+
+/// Reads one public address. Monero has no public balance and is always `InvalidInput`.
+///
+/// `fetch` sends a GET, or a POST if there is a JSON body, and returns the JSON answer.
+/// `observed_at` is the caller's clock in Unix seconds, because the browser has no system time here.
+pub async fn lookup_public(
+    chain: Chain,
+    address: &str,
+    observed_at: u64,
+    fetch: &mut impl AsyncFnMut(&str, Option<Value>) -> Result<Value, Error>,
+) -> Result<Reading, Error> {
+    let answer = public::read(chain, address, fetch).await?;
+    Reading::checked(chain, answer, observed_at)
+}
+
 fn format_amount(raw: &str, decimals: usize) -> String {
     let digits = format!("{raw:0>width$}", width = decimals + 1);
     let (whole, fraction) = digits.split_at(digits.len() - decimals);
@@ -28,31 +67,4 @@ fn format_amount(raw: &str, decimals: usize) -> String {
     } else {
         format!("{whole}.{fraction}")
     }
-}
-
-pub fn lookup(chain: Chain, address: &str) -> Result<Reading, Error> {
-    if address.len() > 96 || address.is_empty() != (chain == Chain::Monero) {
-        return Err(Error::InvalidInput);
-    }
-    let (height, balances) = if chain == Chain::Monero {
-        monero::read()?
-    } else {
-        let agent = transport::agent(true);
-        public::read(chain, address, &mut |url, body| {
-            transport::request(&agent, url, body)
-        })?
-    };
-    validate(chain, &balances).map_err(|_| Error::Unavailable)?;
-    let observed_at = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_err(|_| Error::Unavailable)?
-        .as_secs();
-    if !(1..=253_402_300_799).contains(&observed_at) {
-        return Err(Error::Unavailable);
-    }
-    Ok(Reading {
-        height,
-        balances,
-        observed_at,
-    })
 }

@@ -1,7 +1,8 @@
 use super::*;
+use crate::{lookup_public, native::finish};
 use std::collections::VecDeque;
 
-const EVM_ADDRESS: &str = "0xAB0123456789abcdef0123456789abcdef012345";
+const EVM_ADDRESS: &str = "0xaB0123456789AbcdEF0123456789abCDEf012345";
 const BLOCK_TAG: &str = "0x20000000000001";
 const BTC_ADDRESSES: [&str; 4] = [
     "1111111111111111111114oLvT2",
@@ -17,6 +18,16 @@ fn reply(id: u64, result: Value) -> Value {
 }
 
 type BalanceResult = Result<(String, Vec<Balance>), Error>;
+
+fn read(
+    chain: Chain,
+    address: &str,
+    respond: &mut impl FnMut(&str, Option<Value>) -> Result<Value, Error>,
+) -> BalanceResult {
+    finish(super::read(chain, address, &mut async |url, body| {
+        respond(url, body)
+    }))
+}
 
 fn evm_read(
     chain: Chain,
@@ -282,7 +293,9 @@ fn rejects_invalid_or_ambiguous_inputs_before_egress() {
                 String::new(),
                 EVM_ADDRESS[..41].into(),
                 format!("{EVM_ADDRESS}\n"),
-                EVM_ADDRESS.replace("AB", "GZ"),
+                EVM_ADDRESS.replace("aB", "gz"),
+                EVM_ADDRESS.replace("aB", "AB"),
+                format!(" {EVM_ADDRESS}"),
             ],
         ),
         (
@@ -369,4 +382,57 @@ fn rejects_invalid_near_amounts() {
             Err(Error::Unavailable)
         ));
     }
+}
+
+#[test]
+fn browser_lookup_checks_input_answer_and_clock() {
+    let run = |chain, address, observed_at, answer: Value| {
+        let mut requests = 0;
+        let result = finish(lookup_public(
+            chain,
+            address,
+            observed_at,
+            &mut async |url: &str, body| {
+                requests += 1;
+                assert_eq!(url, format!("https://{}", chain.provider()));
+                assert_eq!(body.unwrap()["method"], "getBalance");
+                Ok(answer.clone())
+            },
+        ));
+        (result, requests)
+    };
+    let answer = |lamports: u64| reply(1, json!({"context":{"slot":7},"value":lamports}));
+
+    let (result, requests) = run(Chain::Solana, SOL_ADDRESS, 1_700_000_000, answer(1));
+    let reading = result.unwrap();
+    assert_eq!(requests, 1);
+    assert_eq!(reading.height, "Slot 7");
+    assert_eq!(reading.balances, [raw_balance("SOL", "0.000000001")]);
+    assert_eq!(reading.observed_at, 1_700_000_000);
+
+    for observed_at in [0, 253_402_300_800] {
+        let (result, _) = run(Chain::Solana, SOL_ADDRESS, observed_at, answer(1));
+        assert!(matches!(result, Err(Error::Unavailable)));
+    }
+    let (result, _) = run(Chain::Solana, SOL_ADDRESS, 1, Value::Null);
+    assert!(matches!(result, Err(Error::Unavailable)));
+    for (chain, address) in [
+        (Chain::Monero, ""),
+        (Chain::Monero, SOL_ADDRESS),
+        (Chain::Solana, ""),
+        (Chain::Base, "0xAB0123456789abcdef0123456789abcdef012345"),
+    ] {
+        let (result, requests) = run(chain, address, 1, Value::Null);
+        assert!(matches!(result, Err(Error::InvalidInput)));
+        assert_eq!(requests, 0);
+    }
+}
+
+#[test]
+fn native_lookup_never_waits_for_a_stalled_answer() {
+    assert_eq!(finish(async { Ok(1) }), Ok(1));
+    assert_eq!(
+        finish(std::future::pending::<Result<(), Error>>()),
+        Err(Error::Unavailable)
+    );
 }

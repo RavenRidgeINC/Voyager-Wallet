@@ -33,6 +33,9 @@ def check_policy(manifest, rules, legacy):
                            "dataExtractionRules": "@xml/data_extraction_rules"}.items():
         require(app.get(ANDROID + name) == expected, f"Unexpected {name} policy")
     require(app.get(ANDROID + "debuggable", "false") == "false", "Unexpected debug manifest")
+    require([(part.tag, part.get(ANDROID + "name")) for part in app]
+            == [("activity", "com.ravenridge.voyager.MainActivity")],
+            "Expected no component other than the main activity")
     require(rules.tag == "data-extraction-rules", "Wrong backup policy format")
     require(sorted(section.tag for section in rules) == ["cloud-backup", "device-transfer"],
             "Expected cloud and device transfer policies")
@@ -46,9 +49,16 @@ def check_policy(manifest, rules, legacy):
                 f"Incomplete exclusions in {section.tag}")
 
 
+def check_sources(sources):
+    texts = [path.read_text(encoding="utf-8") for path in sources]
+    require(texts and not any("android.webkit" in text for text in texts),
+            "The Android app runs no web content")
+
+
 if __name__ == "__main__":
     check_lint(ET.parse(APP / "build/reports/lint-results-release.xml").getroot())
     check_policy(ET.parse(MAIN / "AndroidManifest.xml").getroot(),
                  ET.parse(MAIN / "res/xml/data_extraction_rules.xml").getroot(),
                  ET.parse(MAIN / "res/xml/backup_rules.xml").getroot())
+    check_sources([*MAIN.rglob("*.kt"), *MAIN.rglob("*.java"), *MAIN.rglob("*.xml")])
     print("Android release lint and offline manifest policy passed")

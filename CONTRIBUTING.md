@@ -17,6 +17,7 @@ Submit changes from your own account or an authorized GitHub App on a feature br
 - Check that balances, fees, and simulation results belong to the selected account and network. Test tokens that share a symbol across two networks.
 - Use integers in the smallest unit. Test decimal precision limits, spending the exact available balance, being one unit short of the fee, and ambiguous input.
 - Keep the native demo usable offline. Use mock responses in network tests. Make data retrieval failures visible.
+- Keep JavaScript out of the native apps. The web app has a [narrow exception](docs/controls.md#javascript).
 - Use synthetic data. Keep recovery phrases, private keys, private addresses, raw logs, and access tokens out of submissions.
 
 Send sensitive findings through [private reporting](SECURITY.md). Use public issues for design questions, interface behavior, and non-sensitive test results.
