@@ -52,6 +52,15 @@ impl Chain {
         }
     }
 
+    /// Mainnet identity shared by balance reads and offline transaction review.
+    pub fn evm(self) -> Option<(u32, &'static str)> {
+        match self {
+            Self::Ethereum => Some((1, "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48")),
+            Self::Base => Some((8453, "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913")),
+            _ => None,
+        }
+    }
+
     pub fn provider(self) -> &'static str {
         match self {
             Self::Ethereum => "ethereum-rpc.publicnode.com",

@@ -1,5 +1,9 @@
 use serde_json::{Value, json};
-use std::{env, process::ExitCode};
+use std::{
+    env,
+    io::{self, Read},
+    process::ExitCode,
+};
 use voyager_core::{Chain, preview};
 use voyager_live::{Error, Reading, lookup};
 
@@ -7,6 +11,7 @@ const HELP: &str = "Voyager read-only CLI
   voyager snapshot <ethereum|base|bitcoin|solana|near> <public-address>
   voyager snapshot monero
   voyager balances <network> [public-address]
+  voyager review <network> <sample-account-id>  (offline JSON from stdin)
   voyager preview <network> <symbol> <demo-amount>
 
 Snapshot and balances perform one lookup. Public providers see the address and your IP.
@@ -68,6 +73,17 @@ fn run(
     Ok(data)
 }
 
+fn read_review(network: &str, account: &str, input: impl Read) -> Result<Value, String> {
+    let chain = Chain::parse(network).ok_or(HELP)?;
+    let mut bytes = Vec::new();
+    input
+        .take(voyager_review::MAX_BYTES as u64 + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|_| "Cannot read request.")?;
+    let review = voyager_review::inspect_request(chain, account, &bytes)?;
+    serde_json::to_value(review).map_err(|_| "Cannot display review.".into())
+}
+
 fn main() -> ExitCode {
     let args: Vec<_> = env::args().skip(1).collect();
     let inputs: Vec<_> = args.iter().map(String::as_str).collect();
@@ -75,7 +91,11 @@ fn main() -> ExitCode {
         println!("{HELP}");
         return ExitCode::SUCCESS;
     }
-    match run(&inputs, lookup) {
+    let result = match inputs.as_slice() {
+        ["review", network, account] => read_review(network, account, io::stdin().lock()),
+        _ => run(&inputs, lookup),
+    };
+    match result {
         Ok(data) => {
             println!("{data}");
             ExitCode::SUCCESS

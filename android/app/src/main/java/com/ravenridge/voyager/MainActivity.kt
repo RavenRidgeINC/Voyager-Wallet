@@ -17,6 +17,8 @@ import java.io.File
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Keep addresses, balances and QR codes off screenshots and non-secure displays.
+        window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
         // The top of the screen is dark in both themes.
         enableEdgeToEdge(statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT))
         val samples = sampleAccounts

@@ -5450,6 +5450,7 @@ dependencies = [
  "voyager-core",
  "voyager-drawing",
  "voyager-formats",
+ "voyager-review",
 ]
 
 [[package]]
@@ -5467,6 +5468,7 @@ dependencies = [
  "serde_json",
  "voyager-core",
  "voyager-live",
+ "voyager-review",
 ]
 
 [[package]]
@@ -5499,7 +5501,18 @@ dependencies = [
  "ureq",
  "voyager-core",
  "voyager-formats",
+ "voyager-review",
  "zeroize",
+]
+
+[[package]]
+name = "voyager-review"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "voyager-core",
+ "voyager-formats",
 ]
 
 [[package]]

@@ -6,20 +6,23 @@ const MAX_LENGTH: usize = 96;
 #[derive(Clone, Copy)]
 pub(super) enum FieldKind {
     Address,
+    Recipient,
     Amount,
 }
 
 impl FieldKind {
     fn accepts(self, byte: u8) -> bool {
         match self {
-            Self::Address => byte.is_ascii_alphanumeric() || b"-._".contains(&byte),
+            Self::Address | Self::Recipient => {
+                byte.is_ascii_alphanumeric() || b"-._".contains(&byte)
+            }
             Self::Amount => byte.is_ascii_digit() || b".,".contains(&byte),
         }
     }
 
     fn error(self) -> &'static str {
         match self {
-            Self::Address => {
+            Self::Address | Self::Recipient => {
                 "Enter a single public address using letters, numbers, hyphens, periods or underscores."
             }
             Self::Amount => "Enter a decimal amount using digits and a decimal point.",
@@ -28,14 +31,14 @@ impl FieldKind {
 
     fn label(self) -> &'static str {
         match self {
-            Self::Address => "Public address or named NEAR account",
+            Self::Address | Self::Recipient => "Public address or named NEAR account",
             Self::Amount => "Demo amount",
         }
     }
 
     fn placeholder(self) -> &'static str {
         match self {
-            Self::Address => "Type or paste a public address",
+            Self::Address | Self::Recipient => "Type or paste a public address",
             Self::Amount => "Enter an amount",
         }
     }
@@ -60,7 +63,14 @@ impl TextField {
         text: &str,
         kind: FieldKind,
     ) -> Result<(), &'static str> {
-        if text.len() > MAX_LENGTH - (self.text.len() - at.len())
+        // Integrated Monero recipients include a payment ID. Live lookups
+        // keep the original input limit and never take a Monero address.
+        let limit = if matches!(kind, FieldKind::Recipient) {
+            106
+        } else {
+            MAX_LENGTH
+        };
+        if text.len() + (self.text.len() - at.len()) > limit
             || !text.bytes().all(|byte| kind.accepts(byte))
         {
             return Err(kind.error());
@@ -192,5 +202,33 @@ impl TextField {
                     })
                     .child(after.to_owned())
             })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn integrated_recipient_fits_without_relaxing_live_input() {
+        let mut field = TextField::default();
+        let address = "4LL9oSLmtpccfufTMvppY6JwXNouMBzSkbLYfpAV5Usx3skxNgYeYTRj5UzqtReoS44qo9mtmXCqY45DJ852K5Jv2bYXZKKQePHES9khPK";
+        assert!(field.replace(address, FieldKind::Address).is_err());
+        field.replace(address, FieldKind::Recipient).unwrap();
+        assert!(
+            field
+                .replace(&format!("{address}x"), FieldKind::Recipient)
+                .is_err()
+        );
+        assert_eq!(field.text, address);
+        assert!(
+            voyager_review::review(
+                voyager_core::Chain::Monero,
+                "monero",
+                &field.text,
+                "XMR",
+                "1"
+            )
+            .is_ok()
+        );
     }
 }

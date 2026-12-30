@@ -11,6 +11,7 @@ public final class NativeWallet {
     private native int compareAddresses(String chain, String first, String second);
     private native String previews(String addresses);
     private native String preview(String chain, String symbol, String amount);
+    private native String review(String chain, String account, String to, String symbol, String amount);
     private native String most(String chain, String symbol);
     private native String fee(String chain, String symbol);
     private native long sampleCents(String symbol, String amount);
@@ -74,6 +75,8 @@ public final class NativeWallet {
             check(accounts.contains("\"chain\":\"" + chain + "\""), "Sample account on " + chain);
             check(!demo(chain).isEmpty(), "Sample balance on " + chain);
         }
+        check(review("ethereum", "main", EVM, "USDC", "10.25").contains("1.24374"), "Fee reserve");
+        same(review("base", "main", EVM, "ETH", "0.00001"), "", "Wrong sender");
         String result = preview("ethereum", "USDC", "10.25");
         check(result.contains("\"remaining\":\"1230.5\"") && result.contains("\"fee_symbol\":\"ETH\""),
               "Fee preview");
@@ -124,6 +127,7 @@ public final class NativeWallet {
             check(bad == null || bad.length() > 106 ? qr(bad).isEmpty() : !qr(bad).isEmpty(), "QR limit");
         }
         check(grouped(bad) != null, "Bad grouping");
+        same(review("ethereum", "main", bad, "ETH", "1"), "", "Invalid recipient");
         check(previews(bad) != null, "Bad short addresses");
         check(planet(bad, 60, 1, 1, false, 0).length == 0, "Bad planet");
     }

@@ -52,6 +52,10 @@ target/debug/voyager preview bitcoin BTC 0.08418499
 target/debug/voyager preview ethereum USDC 10,25
 ```
 
+### Offline native review
+
+Enter a recipient and amount in the desktop demo, or use **Review** in the Android sample wallet. Both use the same Rust checks. The CLI also accepts narrowly defined transfer, EVM and NEAR requests on stdin. [Examples, reference evidence and limitations](docs/native-review.md). This feature uses sample balances and fixed fees. It cannot authorize a transaction.
+
 ### Live balances
 
 1. Select **Live balances** or start with `target/debug/voyager-desktop --live`. Opening the screen does not send a request.

@@ -31,6 +31,9 @@ internal object NativeWallet {
     /** `{"amount","remaining","fee","fee_symbol"}` or `{"error"}`. Sample balances and fixed fees. */
     external fun preview(chain: String, symbol: String, amount: String): String
 
+    /** Native sample review including the checked recipient and all affected balances. Empty on rejection. */
+    external fun review(chain: String, account: String, to: String, symbol: String, amount: String): String
+
     /** The most the sample account can send, or an empty string. */
     external fun most(chain: String, symbol: String): String
 

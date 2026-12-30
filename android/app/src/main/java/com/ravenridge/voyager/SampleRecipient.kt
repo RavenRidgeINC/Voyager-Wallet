@@ -11,6 +11,8 @@ internal fun samplePayee(network: Network): String = when (network) {
 
 /** What a scammer would make of it: the same ends with another middle. */
 internal fun fakePayee(network: Network): String {
+    // A second valid SegWit example with the same prefix and a different checksum.
+    if (network == Network.BITCOIN) return "bc1qsamplepayeeqqqqqqqqqqqqqqyqqqqqqjpvlgp"
     val real = samplePayee(network)
     return if (network == Network.NEAR) real.replace("friend", "frlend") else real.replaceRange(real.length / 2, real.length / 2 + 2, "a7")
 }
@@ -32,14 +34,16 @@ internal fun recipient(from: Account, text: String): Recipient {
     val known = listOf(samplePayee(network) to "Example address", from.address.orEmpty() to from.name)
     val likeness = { real: String -> NativeWallet.compareAddresses(network.id, real, typed) }
     if (likeness(from.address.orEmpty()) == 1) return Recipient.Wrong("Use a different address from the sending account.")
-    // The made-up lookalikes have no valid checksum.
-    val address = NativeWallet.normalizeAddress(network.id, typed).ifEmpty { typed.takeIf { it == fakePayee(network) }.orEmpty() }
+    val address = NativeWallet.normalizeAddress(network.id, typed)
     if (address.isEmpty()) {
         val other = inspect(text).networks.firstOrNull()
         return Recipient.Wrong(
             if (other == null) "Check the ${network.title} address. It may be mistyped or cut off."
             else "This address is on ${other.title}. ${from.name} is on ${network.title}.",
         )
+    }
+    if (network == Network.BITCOIN && address == fakePayee(network)) {
+        return Recipient.Usable(address, samplePayee(network), "Example address")
     }
     val twin = known.firstOrNull { likeness(it.first) == 2 }
     return Recipient.Usable(address, twin?.first, twin?.second.orEmpty())
