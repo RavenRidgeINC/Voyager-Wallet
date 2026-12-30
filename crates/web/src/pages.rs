@@ -1,8 +1,10 @@
 //! Pages as HTML. Both wallets share them. The sheets above them are in `sheets`, Send and Review in `sample`.
+use std::collections::BTreeMap;
 use voyager_core::Chain;
 use voyager_formats::{Problem, normalize};
 
 use crate::app::{App, List, Sheet, explain, name_fits};
+use crate::identity::Identity;
 use crate::route::Route;
 use crate::store::{Account, Disk, Refused, Source, Trouble, checkable, in_future};
 use crate::text::{
@@ -38,17 +40,12 @@ pub(crate) fn field(name: &str, label: &str, hint: &str, value: &str) -> String 
     )
 }
 
-/// Planet, name and network.
-pub(crate) fn identity(account: &Account) -> String {
-    sign(account, &format!("<small>{}</small>", account.chain.name()))
-}
-
 /// Planet and name with these lines below.
-fn sign(account: &Account, lines: &str) -> String {
+pub(crate) fn sign(account: &Account, who: &Identity, lines: &str) -> String {
     format!(
-        r#"<div class="id">{}<div class="nm"><b>{}</b>{lines}</div></div>"#,
+        r#"<div class="id">{}<div class="nm">{}{lines}</div></div>"#,
         planet(account.chain, account.reading.is_some(), ""),
-        esc(&account.name)
+        who.name()
     )
 }
 
@@ -299,6 +296,7 @@ impl<D: Disk> App<D> {
             String::new()
         };
         let sample = self.route.sample();
+        let known = self.identities();
         let (names, rows) = match self.list {
             List::Accounts => (
                 [
@@ -306,12 +304,12 @@ impl<D: Disk> App<D> {
                     if sample { "Sample value" } else { "Last check" },
                 ],
                 self.on(self.network())
-                    .map(|account| self.row(account))
+                    .map(|account| self.row(account, &known[&account.id]))
                     .collect(),
             ),
             List::Coins => (
                 ["Coin", if sample { "Sample value" } else { "Held in" }],
-                self.coin_rows(),
+                self.coin_rows(&known),
             ),
         };
         let more = if sample {
@@ -332,21 +330,22 @@ impl<D: Disk> App<D> {
         )
     }
 
-    fn row(&self, account: &Account) -> String {
+    fn row(&self, account: &Account, who: &Identity) -> String {
         let (id, busy, failed) = (account.id, self.busy(account.id), account.failed);
-        let network = account.chain.name();
+        let (network, twin) = (who.network(), who.if_twin());
         // A failed check has a line of its own, because that must never be cut off.
         let lines = if failed {
             let state = if busy {
-                "<small>Checking…</small>"
+                format!(r#"<small id="state{id}">Checking…</small>"#)
             } else {
-                r#"<small class="fail">Check failed</small>"#
+                format!(r#"<small id="state{id}" class="fail">Check failed</small>"#)
             };
-            format!("<small>{network}</small>{state}")
+            format!("{network}{twin}{state}")
         } else if busy && account.reading.is_some() {
-            format!("<small>{network} · Checking…</small>")
+            let network = account.chain.name();
+            format!(r#"<small>{network}<span id="state{id}"> · Checking…</span></small>{twin}"#)
         } else {
-            format!("<small>{network}</small>")
+            format!("{network}{twin}")
         };
         let (mut class, amounts, end) = match &account.reading {
             Some(reading) => {
@@ -362,7 +361,7 @@ impl<D: Disk> App<D> {
                     };
                     let value = self.value(account);
                     let end = format!(
-                        r#"<b>{value}</b><small class="sm">{}</small>"#,
+                        r#"<b id="more{id}">{value}</b><small class="sm">{}</small>"#,
                         amounts.join("<br>")
                     );
                     (class.to_owned(), spans, end)
@@ -373,7 +372,7 @@ impl<D: Disk> App<D> {
                     } else {
                         ""
                     };
-                    let end = format!("<small>{when}</small>");
+                    let end = format!(r#"<small id="more{id}">{when}</small>"#);
                     (String::new(), format!("{known}{spans}"), end)
                 }
             }
@@ -383,11 +382,11 @@ impl<D: Disk> App<D> {
                 } else if busy {
                     ("check", "Checking…", "Checking")
                 } else if failed {
-                    ("check", "Try again", "Try again to check")
+                    ("check", "Try again", "Try again for")
                 } else {
-                    ("check", "Check balance", "Check balance of")
+                    ("check", "Check balance", "Check balance for")
                 };
-                let about = format!("{about} {}", account.name);
+                let about = format!("{about} {who}");
                 let ask = named(&about, "sheet", format!("{sheet}/{id}"), "txt", label);
                 let ask = if busy { asleep(ask) } else { ask };
                 // Below the name it says already what happened.
@@ -403,25 +402,31 @@ impl<D: Disk> App<D> {
                 (" has".to_owned(), status, small + &ask)
             }
         };
-        let mut label = format!("Open {} on {network}", account.name);
         if failed {
             class += " failed";
-            label += ". Check failed";
-            if account.reading.is_some() {
-                label += ". Last known balance";
-            }
         } else if busy {
             class += " busy";
         }
+        if who.twin() {
+            class += " twin";
+        }
+        let hit = named(
+            &format!("Open {who}"),
+            "go",
+            self.route.sibling(id).hash(),
+            "hit",
+            "",
+        );
+        let more = format!(r#" aria-describedby="state{id} held{id} more{id}">"#);
         format!(
-            r#"<li class="row{class}" data-key="{id}">{}{}<div class="amt">{amounts}</div><div class="end">{end}</div></li>"#,
-            named(&label, "go", self.route.sibling(id).hash(), "hit", ""),
-            sign(account, &lines)
+            r#"<li class="row{class}" data-key="{id}">{}{}<div class="amt" id="held{id}">{amounts}</div><div class="end">{end}</div></li>"#,
+            hit.replacen('>', &more, 1),
+            sign(account, who, &lines)
         )
     }
 
     /// Every coin with the accounts that hold it.
-    fn coin_rows(&self) -> String {
+    fn coin_rows(&self, known: &BTreeMap<u32, Identity>) -> String {
         let holdings = self.holdings(self.network());
         if holdings.coins.is_empty() {
             return format!("<li>{}</li>", note("No balances checked yet."));
@@ -433,11 +438,14 @@ impl<D: Disk> App<D> {
                 .held
                 .iter()
                 .map(|(account, amount)| {
-                    let name = format!("{} · {}", esc(&account.name), account.chain.name());
+                    let who = &known[&account.id];
+                    let (name, network) = (esc(&account.name), account.chain.name());
+                    let name = format!("<span>{name} · {network}{}</span>", who.if_twin());
+                    let to = self.route.sibling(account.id).hash();
                     format!(
                         "<li>{}{}<b>{}</b></li>",
                         planet(account.chain, true, ""),
-                        button("go", self.route.sibling(account.id).hash(), "txt", &name),
+                        named(&format!("Open {who}"), "go", to, "txt", &name),
                         self.money(amount, symbol)
                     )
                 })
@@ -597,7 +605,10 @@ impl<D: Disk> App<D> {
                     addr(address)
                 ),
             ),
-            None => (String::new(), note("This account has no public address.")),
+            None => {
+                let who = self.identity(id).map(|who| who.mark());
+                (String::new(), note(&who.unwrap_or_default()))
+            }
         };
         let last = if sample {
             note("Sample account · No real funds")

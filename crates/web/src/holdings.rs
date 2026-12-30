@@ -142,6 +142,18 @@ mod tests {
     }
 
     #[test]
+    fn seven_and_zero_usdc_are_held_by_one_account() {
+        let accounts = [
+            read(account(1, "Main", Chain::Ethereum, EVM), 1, &["1", "7"]),
+            read(account(2, "Spending", Chain::Base, BASE), 1, &["1", "0"]),
+        ];
+        let holdings = Holdings::of(&accounts, 100);
+        let usdc = &holdings.coins[1];
+        assert_eq!((usdc.symbol, usdc.total.as_str()), ("USDC", "7"));
+        assert_eq!(usdc.held, [(&accounts[0], "7")]);
+    }
+
+    #[test]
     fn an_empty_coin_only_shows_if_all_of_them_are_empty() {
         let mut accounts = vec![
             read(account(1, "Main", Chain::Ethereum, EVM), 1, &["0", "7"]),

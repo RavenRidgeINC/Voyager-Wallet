@@ -5,6 +5,7 @@
 pub mod app;
 pub mod change;
 pub mod holdings;
+pub mod identity;
 pub mod motion;
 pub mod pages;
 pub mod reason;

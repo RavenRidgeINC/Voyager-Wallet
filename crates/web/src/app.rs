@@ -4,7 +4,8 @@ use voyager_core::Chain;
 use voyager_formats::{Inspection, Snapshot, inspect, normalize, read_snapshot};
 
 use crate::holdings::Holdings;
-use crate::pages::identity;
+use crate::identity::{Identity, identities};
+use crate::pages::sign;
 use crate::reason::Reason;
 use crate::route::Route;
 use crate::sample::{self, SendForm};
@@ -50,7 +51,7 @@ pub enum Effect {
     Tell(String),
     Check(Vec<Job>),
     /// The address of this account.
-    Copy(u32, String),
+    Copy(String),
     PickFile,
 }
 
@@ -239,6 +240,15 @@ impl<D: Disk> App<D> {
         } else {
             &self.vault.store.accounts
         }
+    }
+
+    /// How to tell the accounts of this wallet apart.
+    pub fn identities(&self) -> BTreeMap<u32, Identity> {
+        identities(self.accounts())
+    }
+
+    pub fn identity(&self, id: u32) -> Option<Identity> {
+        self.identities().remove(&id)
     }
 
     pub fn account(&self, id: u32) -> Option<&Account> {
@@ -434,7 +444,7 @@ impl<D: Disk> App<D> {
             }
             "copy" => {
                 let address = self.account(number).and_then(|a| a.address.clone());
-                let copy = address.map(|address| Effect::Copy(number, address));
+                let copy = address.map(Effect::Copy);
                 copy.into_iter().collect()
             }
             "pick-file" => vec![Effect::PickFile],
@@ -474,18 +484,6 @@ impl<D: Disk> App<D> {
             }
             _ => Vec::new(),
         }
-    }
-
-    /// The browser gives no access to the clipboard. The list to receive with shows no address, so the sheet that does
-    /// takes its place.
-    pub fn not_copied(&mut self, id: u32) -> Vec<Effect> {
-        let mut effects = if self.sheet == Some(Sheet::Receive) {
-            self.open(Sheet::Code(id))
-        } else {
-            Vec::new()
-        };
-        effects.push(Effect::Tell("Select the address to copy it".into()));
-        effects
     }
 
     /// Something was typed or pasted. `value` is what the field holds now.
@@ -744,7 +742,11 @@ impl<D: Disk> App<D> {
         let at = accounts.iter().position(|account| account.id == id);
         // Only its name and planet are seen leaving, and only if a list is left.
         let trace = at.filter(|_| accounts.len() > 1);
-        let trace = trace.map(|at| Effect::Leave(identity(&accounts[at]), at));
+        let trace = trace.zip(identities(accounts).remove(&id));
+        let trace = trace.map(|(at, who)| {
+            let lines = who.network() + &who.if_twin();
+            Effect::Leave(sign(&accounts[at], &who, &lines), at)
+        });
         // The focus moves on to the account that takes its place.
         let next = at.and_then(|at| {
             accounts

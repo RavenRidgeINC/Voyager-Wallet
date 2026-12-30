@@ -70,8 +70,10 @@ section{padding-bottom:max(18px,env(safe-area-inset-bottom))}
 .id{display:flex;align-items:center;gap:13px;min-width:0}.id canvas,.item canvas{width:36px;height:36px}
 .nm{min-width:0}.nm>*{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}small{color:var(--mute);font-size:.84375rem}
 .amt{min-width:0;overflow-wrap:anywhere}.amt>span{display:block;font-size:.90625rem}.no{color:var(--mute)}.fail{color:var(--warn)}.end b{display:block}.sm{display:none}
-/* A row that says something about its last check. Nothing in it is cut off, so it grows with its text. */
-.row.failed{padding:9px 0}:is(.failed,.busy) .nm>*{white-space:normal;overflow-wrap:anywhere;overflow:visible}.failed .amt{color:var(--mute)}.failed .amt small{display:block}
+/* What tells an account from another one: both ends of its address, or its number. */
+.mark{display:block;color:var(--ink);font-size:.875rem;font-weight:400;overflow-wrap:anywhere}.mark:not(.none){font-family:var(--mono)}
+/* A row that says more than usual. Nothing in it is cut off, so it grows with its text. */
+.row:is(.failed,.twin){padding:9px 0}:is(.failed,.busy,.twin) .nm>*{white-space:normal;overflow-wrap:anywhere;overflow:visible}.failed .amt{color:var(--mute)}.failed .amt small{display:block}
 .token{display:grid;place-items:center;width:37px;height:37px;border:1px solid var(--field);border-radius:50%;font-size:11px;font-weight:600;color:var(--a);flex:none}
 :is(.end,.sm) .car{vertical-align:middle;margin-left:4px}.end .car{width:16px;height:16px;color:var(--mute)}.open .car{rotate:180deg}
 .split{display:none}.open .split{display:block;padding-bottom:10px}
@@ -137,8 +139,10 @@ dialog::backdrop{background:none}
 .sheetbody{overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;padding:2px}.menu .sheetbody{max-height:420px}
 .item{display:flex;align-items:center;gap:13px;width:100%;min-height:58px;text-align:left;padding:0 8px;font-weight:400}.item .id{min-width:0}.item>.ic{margin-left:auto;color:var(--a)}
 .menu .item{min-height:46px}.menu .item canvas{width:26px;height:26px}
-.pair{display:flex;align-items:center;border-bottom:1px solid var(--line)}.pair:last-child{border:0}.pair .item{flex:1;min-width:0;min-height:64px;padding:0;overflow:hidden}
-.pair>:not(.item){color:var(--a);display:grid;place-items:center;flex:none}
+/* An account to choose. All of its text stays, so with little room the tick goes first and then the planet. */
+.item:has(.id){padding:8px}.sheet .id{gap:10px}.note+.id{margin-top:12px}.sheet .nm>*{white-space:normal;overflow:visible}.sheetbody{container-type:inline-size}
+@container(max-width:calc(14rem + 62px)){.item:has(.id)>.ic{display:none}}@container(max-width:calc(9.375rem + 46px)){.sheet .id canvas{display:none}}
+.line li{position:relative}.line li+li{margin-top:5px}.line b{font-weight:500}.line:has(li)>dt{flex:0 1 auto}.line:has(li)>dd{flex:none;max-width:60%}
 .note.made{margin:0 0 10px}
 .reading{padding:8px 0;font-size:1rem;font-weight:500}.reading b{font-size:.9375rem}.reading p{margin:2px 0 6px;font-size:.875rem;font-weight:400;color:var(--mute)}
 .reading+.reading{margin-top:4px;padding-top:12px;border-top:1px solid var(--line)}
@@ -164,8 +168,8 @@ dialog::backdrop{background:none}
 .cols{display:none}.row{grid-template-columns:minmax(0,1fr) fit-content(66%);column-gap:4px;min-height:68px}.hit{inset:0 -10px}
 .end,.row:is(.has,.val) .amt{display:none}.row:is(.has,.val) .end,.sm{display:block}.row.val{min-height:58px}.row.multi{min-height:73px}.val small{line-height:1.35}
 .row.has .end{display:flex;flex-direction:column;align-items:end;padding-top:8px}.has .end button{margin-top:-4px}
-.row:is(.failed,.busy){display:flex;flex-wrap:wrap;gap:6px 10px}:is(.failed,.busy)>.id{flex:1 0 min(100%,9em)}:is(.failed,.busy)>:is(.amt,.end){max-width:100%;margin-left:auto}
-.row.failed.has .end{padding:0}.failed .end button{white-space:normal;overflow-wrap:anywhere;margin:0}
+.row:is(.failed,.busy,.twin){display:flex;flex-wrap:wrap;gap:6px 10px}:is(.failed,.busy,.twin)>.id{flex:1 0 min(100%,9em)}:is(.failed,.busy,.twin)>:is(.amt,.end){max-width:100%;margin-left:auto}
+.row:is(.failed,.twin).has .end{padding:0}.failed .end button{white-space:normal;overflow-wrap:anywhere;margin:0}
 .id{gap:10px}:is(.id,.item) canvas{width:32px;height:32px}.split li{padding-left:0;font-size:.8125rem;min-height:48px}
 .btn{min-height:48px;padding:0 14px}.page .foot .btn{flex-grow:1}.helper{gap:0 15px}.helper span{width:100%;margin-top:10px}
 .empty canvas{width:160px;height:160px}.empty .foot{flex-direction:column}.empty .btn{width:100%}

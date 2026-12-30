@@ -473,7 +473,7 @@ fn run(shared: &Shared, effects: Vec<Effect>) {
             Effect::Say(text) => ui.say(&text),
             Effect::Tell(text) => ui.toast(&text, TOLD),
             Effect::Check(jobs) => checks.extend(jobs),
-            Effect::Copy(id, address) => spawn_local(copy(shared.clone(), id, address)),
+            Effect::Copy(address) => spawn_local(copy(shared.clone(), address)),
             Effect::PickFile => {
                 let picker = ui.root.query_selector("input[type=file]").ok().flatten();
                 if let Some(picker) = picker.and_then(|p| p.dyn_into::<HtmlElement>().ok()) {
@@ -600,7 +600,7 @@ async fn open(ui: Shared, file: File) {
     run(&ui, effects);
 }
 
-async fn copy(ui: Shared, id: u32, address: String) {
+async fn copy(ui: Shared, address: String) {
     // Browsers offer the clipboard only on secure pages.
     let navigator = window().navigator();
     let there = Reflect::get(&navigator, &"clipboard".into()).is_ok_and(|c| c.is_object());
@@ -608,15 +608,17 @@ async fn copy(ui: Shared, id: u32, address: String) {
         && JsFuture::from(navigator.clipboard().write_text(&address))
             .await
             .is_ok();
-    let effects = match ui.try_borrow_mut() {
-        Ok(ui) if copied => {
+    if copied {
+        if let Ok(ui) = ui.try_borrow() {
             ui.toast("Address copied", COPIED);
-            return;
         }
-        Ok(mut ui) => ui.app.not_copied(id),
-        Err(_) => return,
-    };
-    run(&ui, effects);
+    } else {
+        // It is on screen wherever it can be copied.
+        run(
+            &ui,
+            vec![Effect::Tell("Select the address to copy it".into())],
+        );
+    }
 }
 
 impl Ui {

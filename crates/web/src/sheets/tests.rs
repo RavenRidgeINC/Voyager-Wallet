@@ -21,7 +21,7 @@ fn receive_warns_about_the_network_and_shows_the_whole_address() {
         .map(|name| list.find(&format!("<small>{name}</small>")).unwrap());
     assert!(places.is_sorted() && !list.contains("Cold"));
     places.sort_unstable();
-    assert!(list.contains("Copy address of Savings") && list.contains("QR code of Savings"));
+    assert!(list.contains("Show address and QR code for Savings, Bitcoin, bc1qw508…f3t4"));
 
     let code = open(&mut app, "code/2");
     let warning = "Only send ETH or USDC on Base to this address. Anything else could be lost.";

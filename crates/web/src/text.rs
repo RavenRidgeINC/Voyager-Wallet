@@ -26,7 +26,6 @@ pub enum Icon {
     Eye,
     Hide,
     Copy,
-    Qr,
     Ok,
     Close,
 }
@@ -42,7 +41,6 @@ pub fn icon(icon: Icon) -> String {
         Icon::Eye => "M2 12Q12 -3 22 12Q12 27 2 12ZM15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0",
         Icon::Hide => "M3 3l18 18M5 7l-3 5q6 9 14 6M9 5q7-2 13 7l-3 4",
         Icon::Copy => "M9 9h12v12H9zM15 5V3H3v12h2",
-        Icon::Qr => "M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h3v3h4v4m-7 0h1m6-7v1",
         Icon::Ok => "M4 12l5 5L20 6",
         Icon::Close => "M5 5l14 14M19 5 5 19",
     };

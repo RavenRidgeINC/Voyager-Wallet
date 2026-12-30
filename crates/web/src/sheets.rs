@@ -3,7 +3,8 @@ use voyager_core::{Balance, Chain};
 use voyager_drawing::qr;
 
 use crate::app::{App, Sheet};
-use crate::pages::{dated, field, identity, needs_file};
+use crate::identity::{Identity, identities};
+use crate::pages::{dated, field, needs_file, sign};
 use crate::store::{Account, Disk, Reading, in_future};
 use crate::text::{
     Icon, addr, button, coin, coins, date, esc, icon, line, named, note, planet, symbols, wrong,
@@ -32,9 +33,26 @@ fn item(act: &str, id: impl std::fmt::Display, body: &str, chosen: bool) -> Stri
     }
 }
 
+/// The names of accounts below each other. A screen reader hears all three parts of each.
+fn names<'a>(all: impl Iterator<Item = &'a Identity>) -> String {
+    let one = |who: &Identity| {
+        let (whole, twin) = (esc(&who.to_string()), who.if_twin());
+        format!(
+            r#"<li><span aria-hidden="true">{}{twin}</span><span class="sr">{whole}</span></li>"#,
+            who.name()
+        )
+    };
+    format!("<ul>{}</ul>", all.map(one).collect::<String>())
+}
+
 /// A question with the button that goes ahead and one that doesn't.
 fn ask(text: &str, go: String) -> String {
     format!("{text}{go}{}", button("close", "", "btn alt", "Cancel"))
+}
+
+/// Below a heading that names an account: which one it is.
+fn place(who: &Identity) -> String {
+    format!(r#"<div class="nm">{}</div>"#, who.place())
 }
 
 /// Below the heading wherever the sample wallet offers its addresses.
@@ -62,12 +80,13 @@ impl<D: Disk> App<D> {
         let sheet = self.sheet?;
         // The button that leads to the step before.
         let mut from = ("", "");
+        // What the heading is about in full, if it doesn't say enough itself.
+        let mut about = String::new();
         let (title, body) = match sheet {
             Sheet::Accounts => {
-                let here = self.here()?.id;
-                let all = self.accounts().iter();
-                let all = all.map(|a| item("pick", a.id, &identity(a), a.id == here));
-                ("Choose account".into(), all.collect())
+                let (here, all) = (self.here()?.id, self.accounts().iter());
+                let all = self.choices(all, "pick", "", "Choose", Some(here));
+                ("Choose account".into(), all)
             }
             Sheet::Networks => {
                 let one = |chain: Option<Chain>| {
@@ -98,15 +117,23 @@ impl<D: Disk> App<D> {
             }
             Sheet::Check(id) => {
                 let account = self.account(id).filter(|account| account.checkable())?;
+                let who = self.identity(id)?;
+                let which = if who.twin() {
+                    place(&who)
+                } else {
+                    String::new()
+                };
+                about = format!("Check {who}?");
                 let text = format!(
                     "Voyager asks {} for the balance on {}. They see the public address and your IP address.",
                     account.chain.provider(),
                     account.chain.name()
                 );
-                let go = button("check", id, "btn", "Check balance");
+                let label = format!("Check balance for {who}");
+                let go = named(&label, "check", id, "btn", "Check balance");
                 (
                     format!("Check {}?", esc(&account.name)),
-                    ask(&note(&text), go),
+                    ask(&(which + &note(&text)), go),
                 )
             }
             Sheet::CheckAll => self.ask_all()?,
@@ -125,6 +152,8 @@ impl<D: Disk> App<D> {
             }
             Sheet::Remove => {
                 let account = self.here()?;
+                let who = self.identity(account.id)?;
+                about = format!("Remove {who}?");
                 let again = match account.address {
                     Some(_) => "",
                     None => " To see it again, you need its balance file.",
@@ -132,10 +161,11 @@ impl<D: Disk> App<D> {
                 let text = format!(
                     "This removes the account from Voyager. Your money stays where it is.{again}"
                 );
-                let go = button("remove", "", "btn red", "Remove account");
+                let label = format!("Remove account, {who}");
+                let go = named(&label, "remove", "", "btn red", "Remove account");
                 (
                     format!("Remove {}?", esc(&account.name)),
-                    ask(&note(&text), go),
+                    ask(&(place(&who) + &note(&text)), go),
                 )
             }
             Sheet::Forget => {
@@ -149,9 +179,9 @@ impl<D: Disk> App<D> {
                 ("Show amounts?".into(), ask(&note(text), go))
             }
             Sheet::From => {
-                let all = self.receivers();
-                let all = all.map(|a| item("from", a.id, &identity(a), a.id == self.send.id()));
-                ("Send from".into(), all.collect())
+                let (all, now) = (self.receivers(), self.send.id());
+                let all = self.choices(all, "from", "", "Send from", Some(now));
+                ("Send from".into(), all)
             }
             Sheet::Coin => {
                 let all = symbols(self.send.from.chain).iter();
@@ -168,40 +198,42 @@ impl<D: Disk> App<D> {
             named("Back", from.0, from.1, "bk2", &icon(Icon::Back))
         };
         let close = named("Close", "close", "", "", &icon(Icon::Close));
+        if !about.is_empty() {
+            about = format!(r#" aria-label="{}""#, esc(&about));
+        }
         Some(Panel {
             menu: sheet == Sheet::Networks,
             slides: matches!(sheet, Sheet::File(_) | Sheet::Older(_)),
             html: format!(
-                r#"<div class="grab"></div><div class="hd">{back}<h2 id="sheet">{title}</h2>{close}</div><div class="sheetbody">{body}</div>"#
+                r#"<div class="grab"></div><div class="hd">{back}<h2 id="sheet"{about}>{title}</h2>{close}</div><div class="sheetbody">{body}</div>"#
             ),
         })
+    }
+
+    /// Accounts to choose from, always with all three parts. `what` starts their names for screen readers.
+    fn choices<'a>(
+        &self,
+        all: impl IntoIterator<Item = &'a Account>,
+        act: &str,
+        to: &str,
+        what: &str,
+        now: Option<u32>,
+    ) -> String {
+        let known = self.identities();
+        let one = |account: &Account| {
+            let (id, who) = (account.id, &known[&account.id]);
+            let row = sign(account, who, &who.place());
+            let label = format!(r#" aria-label="{}">"#, esc(&format!("{what} {who}")));
+            item(act, format!("{to}{id}"), &row, now == Some(id)).replacen('>', &label, 1)
+        };
+        all.into_iter().map(one).collect()
     }
 
     fn see_receive(&self) -> String {
         let mut all: Vec<_> = self.receivers().collect();
         all.sort_by_key(|account| account.chain.name());
-        let rows = all.into_iter().map(|account| {
-            let (id, code) = (account.id, format!("code/{}", account.id));
-            format!(
-                r#"<div class="pair">{}{}{}</div>"#,
-                item("sheet", &code, &identity(account), false),
-                named(
-                    &format!("Copy address of {}", account.name),
-                    "copy",
-                    id,
-                    "",
-                    &icon(Icon::Copy)
-                ),
-                named(
-                    &format!("QR code of {}", account.name),
-                    "sheet",
-                    &code,
-                    "",
-                    &icon(Icon::Qr)
-                )
-            )
-        });
-        self.made_up().to_owned() + &rows.collect::<String>()
+        let what = "Show address and QR code for";
+        self.made_up().to_owned() + &self.choices(all, "sheet", "code/", what, None)
     }
 
     fn made_up(&self) -> &'static str {
@@ -210,6 +242,7 @@ impl<D: Disk> App<D> {
 
     fn see_code(&self, account: &Account) -> Option<String> {
         let address = account.address.as_ref()?;
+        let label = format!("Copy address for {}", self.identity(account.id)?);
         // Nobody should pay into a made-up address, so there it doesn't say what to send.
         let warning = if self.route.sample() {
             String::new()
@@ -229,7 +262,8 @@ impl<D: Disk> App<D> {
             code(address),
             addr(address),
             wrong(&warning),
-            button(
+            named(
+                &label,
                 "copy",
                 account.id,
                 "btn",
@@ -244,27 +278,26 @@ impl<D: Disk> App<D> {
         if count == 0 {
             return None;
         }
+        let known = identities(&self.vault.store.accounts);
         let (mut services, mut linked) = (String::new(), "");
         for chain in Chain::ALL {
-            let names = self.checkable().filter(|account| account.chain == chain);
-            let names: Vec<_> = names.map(|account| esc(&account.name)).collect();
-            if names.len() > 1 {
+            let asked = self.checkable().filter(|account| account.chain == chain);
+            let asked: Vec<_> = asked.map(|account| &known[&account.id]).collect();
+            if asked.len() > 1 {
                 linked = " A service that is asked about several accounts can tell that they belong together.";
             }
-            if !names.is_empty() {
-                services += &line(chain.provider(), &names.join(", "));
+            if !asked.is_empty() {
+                services += &line(chain.provider(), &names(asked.into_iter()));
             }
         }
         let accounts = self.vault.store.accounts.iter();
         let left = accounts.filter(|account| !account.checkable());
-        let left: Vec<_> = left.map(|account| esc(&account.name)).collect();
-        let left = if left.is_empty() {
+        let mut left = left.map(|account| &known[&account.id]).peekable();
+        let left = if left.peek().is_none() {
             String::new()
         } else {
-            let names = left.join(", ");
-            note(&format!(
-                "Not included: {names}. Use a balance file for that."
-            ))
+            let left = line("Not included", &names(left));
+            format!("<dl>{left}</dl>{}", note("Use a balance file for these."))
         };
         let text = format!(
             "<dl>{services}</dl>{}{left}",
@@ -309,13 +342,23 @@ impl<D: Disk> App<D> {
         }
         let facts = note(&dated("Reported", file.observed_at, self.now));
         let choice = if let Some(account) = origin {
-            let label = format!("Use it for {}", esc(&account.name));
-            note("Nothing in the file says whose balance it is.")
-                + &button("attach", account.id, "btn", &label)
+            let who = self.identity(account.id)?;
+            let go = format!("Use it for {}", esc(&account.name));
+            format!(
+                "{}{}{}",
+                note("Nothing in the file says whose balance it is."),
+                sign(account, &who, &who.place()),
+                named(
+                    &format!("Use it for {who}"),
+                    "attach",
+                    account.id,
+                    "btn",
+                    &go
+                )
+            )
         } else {
-            let fits = self.on(Some(file.chain));
-            let fits = fits.map(|account| item("attach", account.id, &identity(account), false));
-            let fits: String = fits.collect();
+            let (fits, what) = (self.on(Some(file.chain)), "Use balance file for");
+            let fits = self.choices(fits, "attach", "", what, None);
             let text = if fits.is_empty() {
                 String::new()
             } else {
@@ -348,7 +391,8 @@ impl<D: Disk> App<D> {
         } else {
             ["This file is older", "Keep newer balance", "Use older file"]
         };
-        let one = |label: &str, time: u64, balances: &[Balance]| {
+        let who = identities(&self.vault.store.accounts).remove(&id)?;
+        let one = |what: String, time: u64, balances: &[Balance]| {
             let mut lines: String = coins(balances)
                 .map(|(symbol, amount)| format!("<div>{}</div>", self.money(amount, symbol)))
                 .collect();
@@ -357,14 +401,24 @@ impl<D: Disk> App<D> {
                 lines += &format!("<div>{ready} ready to spend</div>");
             }
             let when = date(time);
-            format!(r#"<div class="reading"><b>{label}</b><p>{when}</p>{lines}</div>"#)
+            format!(
+                r#"<div class="reading"><div class="nm">{what}</div><p>{when}</p>{lines}</div>"#
+            )
         };
         let body = format!(
             "{}{}{}{}",
-            one(&esc(&account.name), known.observed_at, &known.balances),
-            one("Balance file", file.observed_at, &file.balances),
-            button("close", "", "btn", keep),
-            button("replace", id, "btn alt", take)
+            one(
+                who.name() + &who.place(),
+                known.observed_at,
+                &known.balances
+            ),
+            one(
+                "<b>Balance file</b>".into(),
+                file.observed_at,
+                &file.balances
+            ),
+            named(&format!("{keep} for {who}"), "close", "", "btn", keep),
+            named(&format!("{take} for {who}"), "replace", id, "btn alt", take)
         );
         Some((title.into(), body))
     }

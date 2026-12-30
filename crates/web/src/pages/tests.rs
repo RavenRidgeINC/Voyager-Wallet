@@ -213,6 +213,98 @@ fn everything_is_well_formed_and_every_control_does_something() {
     assert_eq!(used.len(), known.len() - 2, "{used:?}");
 }
 
+/// The third line is there if the first two lines are the same, whatever the letter case. The names have it always.
+#[test]
+fn rows_say_which_account_they_are_if_two_look_the_same() {
+    let mut app = with(&[
+        ("Main", Chain::Ethereum, EVM),
+        ("main", Chain::Ethereum, BASE),
+        ("Main", Chain::Base, EVM),
+        ("Savings", Chain::Bitcoin, BTC),
+    ]);
+    for id in [1, 2] {
+        let address = app.account(id).unwrap().address.clone();
+        let read = reading(Chain::Ethereum, 1, &["1", "0"]);
+        app.vault.commit(balance(id, address, read)).unwrap();
+    }
+    app.visit(Route::Home);
+    let marks = |html: &str| html.matches(r#"class="mark""#).count();
+    let page = app.page();
+    assert_eq!((marks(&page), page.matches("row twin").count()), (2, 2));
+    assert!(page.contains(r#"<small>Ethereum</small><span class="mark">0x5290…9EE7</span>"#));
+    for name in [
+        "Open Main, Ethereum, 0x5290…9EE7",
+        "Open main, Ethereum, 0xde70…fb77",
+        "Check balance for Main, Base, 0x5290…9EE7",
+        "Open Savings, Bitcoin, bc1qw508…f3t4",
+    ] {
+        let name = format!(r#" aria-label="{name}""#);
+        assert_eq!(page.matches(&name).count(), 1, "{name}");
+    }
+    app.act("list", "coins");
+    assert!(
+        app.page()
+            .contains(r#"Main · Ethereum<span class="mark">0x5290…9EE7</span></span>"#)
+    );
+    app.act("sheet", "check-all");
+    let question = app.panel().unwrap().html;
+    assert_eq!(marks(&question), 2);
+    assert!(question.contains(r#"<span class="sr">Main, Base, 0x5290…9EE7</span>"#));
+    // Their questions say which one they are about, too.
+    app.act("sheet", "check/1");
+    assert_eq!(marks(&app.panel().unwrap().html), 1);
+    app.visit(Route::Account(4));
+    app.act("sheet", "remove");
+    let question = app.panel().unwrap().html;
+    assert!(
+        question
+            .contains(r#"aria-label="Remove Savings, Bitcoin, bc1qw508…f3t4?">Remove Savings?"#)
+    );
+    assert_eq!(marks(&question), 1);
+}
+
+/// Several accounts may be called the same. A coin list may lead to one account twice, but nothing else.
+#[test]
+fn buttons_with_the_same_name_do_the_same() {
+    let mut app = example("Savings");
+    let cold = app.account(6).unwrap();
+    let cold = Change::Add {
+        name: cold.name.clone(),
+        chain: cold.chain,
+        address: None,
+        reading: cold.reading.clone(),
+    };
+    let savings = add(
+        "Savings",
+        Chain::Bitcoin,
+        "1BvBMSEYstWetqTFn5Au4m4GFg7xJaNVN2",
+    );
+    for twin in [cold, savings] {
+        app.vault.commit(twin).unwrap();
+    }
+    for html in everything(&mut app) {
+        let mut known = std::collections::BTreeMap::new();
+        for button in html.split("<button").skip(1) {
+            let (tag, rest) = button.split_once('>').unwrap();
+            let name = match tag.split_once(r#"aria-label=""#) {
+                Some((_, label)) => label.split('"').next().unwrap().to_owned(),
+                None => {
+                    let text = rest.split("</button>").next().unwrap().split('<');
+                    text.map(|part| part.rsplit('>').next().unwrap()).collect()
+                }
+            };
+            let does = tag
+                .split_once("data-act")
+                .map(|(_, does)| does.split(" aria").next());
+            let before = known.insert(name.clone(), does);
+            assert!(
+                before.is_none_or(|before| before == does),
+                "two buttons are called {name}"
+            );
+        }
+    }
+}
+
 #[test]
 fn a_page_is_a_band_a_text_on_it_and_content() {
     let mut app = example("Main");
@@ -378,18 +470,23 @@ fn a_failed_check_is_said_in_full_in_the_list_and_in_the_total() {
         let row = after(page, &format!(r#" failed" data-key="{id}""#));
         row.split("</li>").next().unwrap().to_owned()
     };
-    let line = r#"<small>Bitcoin</small><small class="fail">Check failed</small></div>"#;
+    let line = |id| {
+        format!(
+            r#"<small>Bitcoin</small><small id="state{id}" class="fail">Check failed</small></div>"#
+        )
+    };
     // The old amount is called old, and it still counts.
     let savings = row(&page, 3);
-    assert!(savings.contains(line));
-    assert!(
-        savings.contains(r#"<div class="amt"><small>Last known</small><span>0.0842 BTC</span>"#)
-    );
-    assert!(savings.contains("Open Savings on Bitcoin. Check failed. Last known balance"));
+    assert!(savings.contains(&line(3)));
+    assert!(savings.contains(
+        r#"<div class="amt" id="held3"><small>Last known</small><span>0.0842 BTC</span>"#
+    ));
+    let hit = r#"aria-label="Open Savings, Bitcoin, bc1qw508…f3t4" aria-describedby="state3 held3 more3">"#;
+    assert!(savings.contains(hit), "{savings}");
     assert!(page.contains("0.0842<i> BTC") && page.contains("5 of 7 accounts included"));
     assert!(page.contains("<small><span>2 checks failed</span>"));
     let new = row(&page, 7);
-    assert!(new.contains(line) && new.contains("Try again</button>"));
+    assert!(new.contains(&line(7)) && new.contains("Try again</button>"));
     assert!(!new.contains("Last known") && !new.contains("Checking"));
     assert_eq!(
         (
@@ -405,7 +502,9 @@ fn a_failed_check_is_said_in_full_in_the_list_and_in_the_total() {
         app.waiting(&started);
         app.visit(Route::Home);
         let row = row(&app.page(), id);
-        assert!(row.contains("<small>Bitcoin</small><small>Checking…</small></div>"));
+        let line =
+            format!(r#"<small>Bitcoin</small><small id="state{id}">Checking…</small></div>"#);
+        assert!(row.contains(&line));
         assert_eq!(
             row.contains(r#" aria-disabled="true">Checking…</button>"#),
             id == 7
@@ -437,7 +536,9 @@ fn a_button_that_waits_is_marked_as_disabled() {
         assert!(page.contains(&button("Checking…")), "{page}");
         assert!(
             after(&page, r#"data-id="check/1""#).starts_with(match class {
-                "txt" => r#" aria-label="Checking Main" aria-disabled="true">"#,
+                "txt" => {
+                    r#" aria-label="Checking Main, Ethereum, 0x5290…9EE7" aria-disabled="true">"#
+                }
                 _ => r#" aria-disabled="true">"#,
             })
         );
@@ -601,6 +702,8 @@ fn the_style_sheet_and_the_pages_know_the_same_classes() {
     let style = include_str!("../../static/style.css");
     let mut app = example("Main");
     lengthen(&mut app);
+    let twin = add("Main", Chain::Ethereum, BASE);
+    app.vault.commit(twin).unwrap();
     let mut html = everything(&mut app).concat() + shell();
     app.visit(Route::Home);
     let started = check(&mut app, 1);

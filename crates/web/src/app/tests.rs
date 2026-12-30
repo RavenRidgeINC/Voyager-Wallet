@@ -714,9 +714,9 @@ fn an_older_file_needs_a_second_yes() {
         );
         let shown = sheet(&app);
         let name = if live {
-            "<b>Savings &#60;1&#62;</b>"
+            "<b>Savings &#60;1&#62;</b><small>Bitcoin</small><span class=\"mark\">bc1qw508…f3t4</span></div>"
         } else {
-            "<b>Other</b>"
+            "<b>Other</b><small>Bitcoin</small>"
         };
         let mut at = 0;
         // The newer one is above the older one.
@@ -724,7 +724,7 @@ fn an_older_file_needs_a_second_yes() {
             "This file is older",
             name,
             "<p>13 Sep 2020, 12:26 UTC</p><div>0.0842 BTC</div>",
-            "<b>Balance file</b><p>12 Mar 2014, 09:00 UTC</p><div>0.5 BTC</div>",
+            "<b>Balance file</b></div><p>12 Mar 2014, 09:00 UTC</p><div>0.5 BTC</div>",
             "Keep newer balance",
             "Use older file",
         ] {
@@ -915,9 +915,9 @@ fn check_all_needs_a_second_click_and_names_every_service() {
     app.act("sheet", "check-all");
     let question = sheet(&app);
     for words in [
-        "<dt>ethereum-rpc.publicnode.com</dt><dd>Other, Main</dd>",
-        "<dt>blockstream.info</dt><dd>Savings</dd>",
-        "Not included: Trading",
+        "<dt>ethereum-rpc.publicnode.com</dt><dd><ul><li><span aria-hidden=\"true\"><b>Other</b></span><span class=\"sr\">Other, Ethereum, 0xde70…fb77</span></li><li><span aria-hidden=\"true\"><b>Main</b></span>",
+        "<dt>blockstream.info</dt><dd><ul><li><span aria-hidden=\"true\"><b>Savings</b>",
+        "<dt>Not included</dt><dd><ul><li><span aria-hidden=\"true\"><b>Trading</b>",
         "your IP address",
         "belong together",
         "Check 3 accounts",
@@ -1110,6 +1110,107 @@ fn a_balance_file_becomes_an_account_or_updates_one() {
     assert_eq!((amount(&app, 1), app.accounts().len()), ("0.5", 2));
 }
 
+/// The button with this name for screen readers. There must be only one.
+fn press_named(app: &mut App<Memory>, name: &str) -> Vec<Effect> {
+    let html = sheet(app);
+    let name = format!(r#" aria-label="{name}""#);
+    let mut found = html.split("<button").filter(|tag| tag.contains(&name));
+    let button = found.next().unwrap_or_else(|| panic!("{name} in {html}"));
+    assert!(found.next().is_none(), "two are called {name}");
+    let value = |key: &str| {
+        let (_, rest) = button.split_once(&format!(r#"{key}=""#)).unwrap();
+        rest.split('"').next().unwrap()
+    };
+    press(app, value("data-act"), value("data-id"))
+}
+
+/// Both accounts are called the same on the same network. Only their addresses differ.
+fn twins() -> App<Memory> {
+    with(&[
+        ("Main", Chain::Ethereum, EVM),
+        ("Main", Chain::Ethereum, BASE),
+    ])
+}
+
+#[test]
+fn receive_leads_to_the_chosen_one_of_two_accounts_with_one_name() {
+    let mut app = twins();
+    for (id, address, preview) in [(1, EVM, "0x5290…9EE7"), (2, BASE, "0xde70…fb77")] {
+        app.act("sheet", "receive");
+        let row =
+            format!(r#"<b>Main</b><small>Ethereum</small><span class="mark">{preview}</span>"#);
+        assert_eq!(sheet(&app).matches(&row).count(), 1);
+        // The whole address comes before anything can be copied.
+        assert!(!sheet(&app).contains(r#"data-act="copy""#));
+        let name = format!("Main, Ethereum, {preview}");
+        press_named(&mut app, &format!("Show address and QR code for {name}"));
+        assert_eq!(app.sheet, Some(Sheet::Code(id)));
+        assert!(sheet(&app).contains(&addr(address)));
+        assert_eq!(
+            press_named(&mut app, &format!("Copy address for {name}")),
+            [Effect::Copy(address.into())]
+        );
+    }
+}
+
+#[test]
+fn a_balance_file_goes_to_the_chosen_one_of_two_accounts_with_one_name() {
+    let mut app = twins();
+    let main = "Main, Ethereum, 0x";
+    app.act("sheet", "file");
+    app.file(Some(&snapshot(Chain::Ethereum, 1_000_000, &["1", "7"])));
+    press_named(&mut app, &format!("Use balance file for {main}de70…fb77"));
+    assert_eq!(
+        (amount(&app, 2), &app.account(1).unwrap().reading),
+        ("1", &None)
+    );
+
+    // From its own page there is only one to update, and it's named in full all the same.
+    app.visit(Route::Account(1));
+    app.act("sheet", "file/1");
+    app.file(Some(&snapshot(Chain::Ethereum, 1_000_000, &["2", "0"])));
+    let words = r#"<b>Main</b><small>Ethereum</small><span class="mark">0x5290…9EE7</span>"#;
+    assert!(sheet(&app).contains(words));
+    press_named(&mut app, &format!("Use it for {main}5290…9EE7"));
+    assert_eq!((amount(&app, 1), amount(&app, 2)), ("2", "1"));
+
+    // An older file says whose balance it would replace.
+    app.visit(Route::Home);
+    app.act("sheet", "file");
+    app.file(Some(&snapshot(Chain::Ethereum, 999_999, &["3", "0"])));
+    press_named(&mut app, &format!("Use balance file for {main}5290…9EE7"));
+    assert!(sheet(&app).contains(words));
+    press_named(&mut app, &format!("Use older file for {main}5290…9EE7"));
+    assert_eq!((amount(&app, 1), amount(&app, 2)), ("3", "1"));
+}
+
+#[test]
+fn two_accounts_without_an_address_have_their_numbers() {
+    let mut app = with(&[]);
+    for time in [1, 2] {
+        app.act("sheet", "file");
+        app.file(Some(&snapshot(Chain::Monero, time, &["1", "1"])));
+        press(&mut app, "attach", "");
+        press(&mut app, "go", &format!("#/account/{time}"));
+        press(&mut app, "sheet", "rename");
+        app.input("rename", "Main", false);
+        send(&mut app, "rename");
+        assert!(
+            app.page()
+                .contains(&format!("No address · Account {time}</span>"))
+        );
+        app.visit(Route::Home);
+    }
+    app.act("sheet", "file");
+    app.file(Some(&snapshot(Chain::Monero, 3, &["5", "5"])));
+    assert!(sheet(&app).contains("New account without an address</button>"));
+    press_named(
+        &mut app,
+        "Use balance file for Main, Monero, No address, Account 2",
+    );
+    assert_eq!((amount(&app, 1), amount(&app, 2)), ("1", "5"));
+}
+
 #[test]
 fn a_bad_balance_file_changes_nothing() {
     let mut app = with(&[("Savings", Chain::Bitcoin, BTC)]);
@@ -1296,36 +1397,15 @@ fn hiding_is_saved_and_the_sample_wallet_hides_on_its_own() {
 #[test]
 fn copying_takes_the_whole_address_of_that_account() {
     let mut app = with(&[("Main", Chain::Ethereum, EVM)]);
-    assert_eq!(app.act("copy", "1"), [Effect::Copy(1, EVM.into())]);
+    assert_eq!(app.act("copy", "1"), [Effect::Copy(EVM.into())]);
     for id in ["2", "0", "", "main"] {
         assert!(app.act("copy", id).is_empty(), "{id}");
     }
     app.visit(Route::Sample);
     let sample = app.act("copy", "3");
-    assert!(matches!(&sample[..], [Effect::Copy(3, address)] if address.starts_with("bc1q")));
+    assert!(matches!(&sample[..], [Effect::Copy(address)] if address.starts_with("bc1q")));
     // Monero has no address here.
     assert!(app.act("copy", "6").is_empty());
-}
-
-#[test]
-fn an_address_that_can_t_be_copied_is_shown() {
-    let mut app = with(&[
-        ("Main", Chain::Ethereum, EVM),
-        ("Savings", Chain::Bitcoin, BTC),
-    ]);
-    let told = Effect::Tell("Select the address to copy it".into());
-    // The list to receive with has only names.
-    app.act("sheet", "receive");
-    assert!(!sheet(&app).contains(&addr(BTC)));
-    assert_eq!(app.not_copied(2), [Effect::Draw, told.clone()]);
-    assert_eq!(app.sheet, Some(Sheet::Code(2)));
-    assert!(sheet(&app).contains(&addr(BTC)));
-    // Here it is on screen already.
-    let told = vec![told];
-    assert_eq!(app.not_copied(2), told);
-    app.visit(Route::Account(2));
-    assert!(app.page().contains(&addr(BTC)));
-    assert_eq!((app.not_copied(2), app.sheet), (told, None));
 }
 
 #[test]
