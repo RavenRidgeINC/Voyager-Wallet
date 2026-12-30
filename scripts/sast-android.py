@@ -49,9 +49,16 @@ def check_policy(manifest, rules, legacy):
                 f"Incomplete exclusions in {section.tag}")
 
 
+def check_sources(sources):
+    texts = [path.read_text(encoding="utf-8") for path in sources]
+    require(texts and not any("android.webkit" in text for text in texts),
+            "The Android app runs no web content")
+
+
 if __name__ == "__main__":
     check_lint(ET.parse(APP / "build/reports/lint-results-release.xml").getroot())
     check_policy(ET.parse(MAIN / "AndroidManifest.xml").getroot(),
                  ET.parse(MAIN / "res/xml/data_extraction_rules.xml").getroot(),
                  ET.parse(MAIN / "res/xml/backup_rules.xml").getroot())
+    check_sources([*MAIN.rglob("*.kt"), *MAIN.rglob("*.java"), *MAIN.rglob("*.xml")])
     print("Android release lint and offline manifest policy passed")

@@ -26,6 +26,8 @@ The repository has no JavaScript files. `wasm-bindgen` generates the bindings du
 
 A page is a band with its edge, the text on that band and the content below it, each its own element. The home page and the sample wallet are the same code with other accounts. Questions, choices, QR codes and balance files open in the browser's own dialog above the page: a sheet from the bottom up to 680 px, a dialog or menu above that. The dialog keeps the focus inside, closes with Escape and gives the focus back. The planets are drawn by [voyager-drawing](../crates/drawing/src/lib.rs) on a canvas. [One style sheet](../crates/web/static/style.css) has the colours for light and dark, the type and the arrangement.
 
+Accounts may share a name and a network. Where you choose one, each shows its name, its network and a short form of its address that differs from all others in the wallet, or its number, such as **Account 7**, if it has no address. Other lists add that last part only to accounts that would look the same without it. The names screen readers get [come from the same place](../crates/web/src/identity.rs) and always have all three parts.
+
 [One file](../crates/web/src/motion.rs) has every duration and the clock behind them, [another](../crates/web/src/change.rs) how one page gives way to the next. A movement that turns around halfway goes on from where it is with the speed it has. Rust draws the frames, and asks for them only while something moves. With reduced motion everything is at its place at once.
 
 ## What is stored
@@ -85,9 +87,15 @@ cargo test --frozen -p voyager-web
 cargo clippy --frozen -p voyager-web --all-targets --no-deps -- -D warnings
 scripts/sast-web.sh
 scripts/web-build.sh
+python3 scripts/check-site-scripts.py
+python3 scripts/web-smoke.py
 ```
 
-The tests use made-up answers and never the network. One of them compares the services in the page's policy with the ones in the shared code, so changing a provider means changing both. Another compares the classes in the pages with the style sheet. CI doesn't open the page in a browser. After a change to `browser`, the policy or the style sheet, open the built page, watch the console and the network, and try it with a keyboard and on a phone.
+The tests use made-up answers and never the network. One of them compares the services in the page's policy with the ones in the shared code, so changing a provider means changing both. Another compares the classes in the pages with the style sheet.
+
+[The smoke test](../scripts/web-smoke.py) opens the built site in Chrome, with the headers above and made-up accounts. It needs Linux with `google-chrome`, a `chromedriver` of the same version and `openssl`, which GitHub's `ubuntu-24.04` runners have. It adds two accounts with the same name and network, receives with each, gives one of them a balance file and checks the other. A server on the same computer stands in for the provider of Base, and all other names lead nowhere. The test fails if anything is sent before the question is confirmed, if the provider is asked about the wrong address, if any other host is asked, or if the browser reports an error. CI runs it after every build.
+
+It covers a short path in one browser. After a change to `browser`, the policy or the style sheet, open the built page too, watch the console and the network, and try it with a keyboard and on a phone.
 
 ## Not built
 

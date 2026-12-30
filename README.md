@@ -22,7 +22,7 @@ python3 -m http.server --directory target/web --bind 127.0.0.1 8080
 
 Accounts are saved in the browser that added them. Opening the page asks no provider for anything. A check starts only after you confirm it, next to the names of the services that will see the addresses and your IP. Solana's public provider refuses requests from web pages, so Solana needs a balance file from the CLI, and so does Monero.
 
-The repository tracks no JavaScript source. `wasm-bindgen` generates the browser bindings during the build, and `index.html` holds the short loader that starts them.
+The web app is the only part of Voyager with JavaScript: a short loader in `index.html` and the bindings that `wasm-bindgen` generates during the build. The [JavaScript policy](docs/controls.md#javascript) limits it to those two, and CI checks the built site.
 
 ## Native Android preview
 
