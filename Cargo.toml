@@ -5,6 +5,7 @@ members = [
     "crates/drawing",
     "crates/live",
     "crates/review",
+    "crates/seed",
     "crates/desktop",
     "crates/android-jni",
     "crates/web",

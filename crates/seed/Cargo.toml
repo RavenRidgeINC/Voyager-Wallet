@@ -1,0 +1,13 @@
+[package]
+name = "voyager-seed"
+version = "0.1.0"
+edition.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+bip39 = { version = "=3.0.0", default-features = false, features = ["zeroize"] }
+getrandom = { version = "0.4", default-features = false }
+zeroize = { version = "1", default-features = false }
