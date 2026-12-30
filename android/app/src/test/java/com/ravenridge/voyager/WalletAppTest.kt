@@ -40,7 +40,7 @@ class WalletAppTest {
     @get:Rule(order = 1)
     val screen = createEmptyComposeRule()
 
-    private lateinit var activity: MainActivity
+    private lateinit var activity: TestWalletActivity
     private val file get() = File(RuntimeEnvironment.getApplication().noBackupFilesDir, "accounts.json")
     private val ones = "0x" + "1".repeat(40)
     private val twos = "0x" + "2".repeat(40)
@@ -57,7 +57,7 @@ class WalletAppTest {
             file.parentFile!!.mkdirs()
             file.writeText(JSONObject().put("version", 1).put("accounts", JSONArray(accounts.toList())).toString())
         }
-        activity = Robolectric.buildActivity(MainActivity::class.java).setup().get()
+        activity = Robolectric.buildActivity(TestWalletActivity::class.java).setup().get()
     }
 
     @Test
@@ -130,7 +130,7 @@ class WalletAppTest {
         override fun delete(uri: Uri, where: String?, args: Array<String>?) = 0
     }
 
-    private fun saved() = JSONObject(file.readText()).getJSONArray("accounts").let { all -> List(all.length()) { all.getJSONObject(it) } }
+    private fun saved() = JSONObject(activity.keys.savedText(file)).getJSONArray("accounts").let { all -> List(all.length()) { all.getJSONObject(it) } }
 
     @Test
     fun `the app opens`() {
@@ -191,4 +191,10 @@ class WalletAppTest {
         see("Open Main, Ethereum, 0x1111…1111")
         screen.onAllNodes(hasContentDescription("Open Main", substring = true)).assertCountEquals(1)
     }
+}
+
+
+class TestWalletActivity : MainActivity() {
+    internal val keys = TestAccountKeys()
+    internal override fun accountKeys(): AccountKeys = keys
 }

@@ -14,7 +14,9 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import java.io.File
 
-class MainActivity : ComponentActivity() {
+open class MainActivity : ComponentActivity() {
+    internal open fun accountKeys(): AccountKeys = AndroidAccountKeys
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         // Keep addresses, balances and QR codes off screenshots and non-secure displays.
@@ -27,7 +29,7 @@ class MainActivity : ComponentActivity() {
             // Any app can start this one. Android would fill the saved state in with what that app sends along.
             extrasProducer = { MutableCreationExtras(defaultViewModelCreationExtras).apply { set(DEFAULT_ARGS_KEY, Bundle()) } },
         ) {
-            val store = AccountStore(File(context.noBackupFilesDir, "accounts.json"))
+            val store = AccountStore(File(context.noBackupFilesDir, "accounts.json"), accountKeys())
             viewModelFactory { initializer { WalletModel(createSavedStateHandle(), store, context.contentResolver, samples) } }
         }.value
         setContent {

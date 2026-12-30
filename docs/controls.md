@@ -25,7 +25,7 @@ This is a development prototype. The following mapping covers selected controls 
 
 The [Compose interface](../android/app/src/main/java/com/ravenridge/voyager/) uses a [JNI bridge](../crates/android-jni/src/bridge.rs) for public balance data and OS randomness readiness. It has no Internet permission. The system picker requests a local file. A document provider still controls the bytes it returns. The app treats amounts and the reported date as unverified.
 
-See the [Android verification procedure](android.md) for input limits, dependency checksums, signing policy and remaining release gates. Keep any future wallet signer separate from APK signing. Evaluate [Android Keystore](https://developer.android.com/privacy-and-security/keystore) and verify hardware support on each supported device before considering sensitive local storage.
+See the [Android verification procedure](android.md) for input limits, dependency checksums, signing policy and remaining release gates. Keep any future wallet signer separate from APK signing. The [watch list](android.md#watch-list-protection) uses an app-specific Android Keystore encryption key. Verify hardware isolation separately on each device family.
 
 ## Web app
 
