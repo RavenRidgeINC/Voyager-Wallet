@@ -227,6 +227,7 @@ internal object Type {
 
     /** Addresses stay in a plain typewriter face so every character can be told apart. */
     val address = type(14.5, line = 1.7, family = FontFamily.Monospace)
+    val preview = type(14.0, family = FontFamily.Monospace)
 }
 
 internal val gutter = 18.dp
@@ -265,7 +266,6 @@ internal object Icons {
     val eye = line("M2 12Q12 -3 22 12Q12 27 2 12ZM15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0")
     val hide = line("M3 3l18 18M5 7l-3 5q6 9 14 6M9 5q7-2 13 7l-3 4")
     val copy = line("M9 9h12v12H9zM15 5V3H3v12h2")
-    val qr = line("M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h3v3h4v4m-7 0h1m6-7v1")
     val check = line("M4 12l5 5L20 6")
     val close = line("M5 5l14 14M19 5 5 19")
     val logo = icon(32f).addPath(nodes("M0 5h8l8 17L25 5h7L16 32zM12 5h9l-5 10z"), fill = SolidColor(Color.Black)).build()
@@ -281,7 +281,7 @@ internal object Icons {
 }
 
 @Composable
-private fun Sign(icon: ImageVector, color: Color, size: Dp = 18.dp, modifier: Modifier = Modifier) =
+internal fun Sign(icon: ImageVector, color: Color, size: Dp = 18.dp, modifier: Modifier = Modifier) =
     Icon(icon, contentDescription = null, modifier.size(size), tint = color)
 
 // The page
@@ -521,11 +521,14 @@ private fun Modifier.focusFrame(interaction: MutableInteractionSource, gap: Dp, 
 
 internal enum class Kind { MAIN, OUTLINED, DANGER }
 
-/** [dimmed] looks as if it did nothing, but says what is missing when it is pressed. */
+/**
+ * [dimmed] looks as if it did nothing, but says what is missing when it is pressed. [spoken] replaces a text that needs the things
+ * around it.
+ */
 @Composable
 internal fun ActionButton(
     text: String, onClick: () -> Unit, modifier: Modifier = Modifier, kind: Kind = Kind.MAIN,
-    icon: ImageVector? = null, enabled: Boolean = true, dimmed: Boolean = !enabled,
+    icon: ImageVector? = null, enabled: Boolean = true, dimmed: Boolean = !enabled, spoken: String? = null,
 ) {
     val colors = LocalPalette.current
     val color = when (kind) {
@@ -534,7 +537,7 @@ internal fun ActionButton(
         Kind.DANGER -> colors.page
     }
     Row(
-        modifier.alpha(if (dimmed) 0.55f else 1f).press(enabled, onClick = onClick)
+        modifier.alpha(if (dimmed) 0.55f else 1f).press(enabled, onClick = onClick).spoken(spoken)
             .then(
                 when (kind) {
                     Kind.MAIN -> Modifier.background(colors.action, rounded)
@@ -550,6 +553,9 @@ internal fun ActionButton(
     }
 }
 
+/** What a screen reader says in place of the text. */
+internal fun Modifier.spoken(text: String?) = if (text == null) this else semantics { contentDescription = text }
+
 /** Smaller actions are plain words. [spoken] replaces words that need the things around them. */
 @Composable
 internal fun Link(
@@ -559,7 +565,7 @@ internal fun Link(
     val color = if (warn) LocalPalette.current.warn else LocalPalette.current.action
     Row(
         modifier.reach(y = 2.dp).alpha(if (enabled) 1f else 0.55f).press(enabled, onClick = onClick)
-            .then(if (spoken == null) Modifier else Modifier.semantics { contentDescription = spoken })
+            .spoken(spoken)
             .sizeIn(minWidth = touch, minHeight = touch).padding(horizontal = 2.dp, vertical = 6.dp),
         Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally), Alignment.CenterVertically,
     ) {

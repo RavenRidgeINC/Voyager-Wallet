@@ -5,6 +5,7 @@ import android.net.Uri
 import android.os.Bundle
 import androidx.compose.foundation.ScrollState
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
@@ -140,7 +141,7 @@ internal class Panel(
 }
 
 /** What just happened to an account and can still be seen. The clock runs evenly over the [whole] time in milliseconds. */
-internal class Change(val kind: Kind, val account: Account, val row: Int, motion: Motion, private val whole: Int) {
+internal class Change(val kind: Kind, val account: Account, val who: Identity, val row: Int, motion: Motion, private val whole: Int) {
     enum class Kind { ADDED, REMOVED, FIRST_BALANCE, SWITCHED }
 
     val clock = Clock(motion, 0f)
@@ -232,6 +233,13 @@ internal class WalletModel(
     fun accounts(page: Page): List<Account> = if (page.screen.sample) samples else accounts.orEmpty()
     fun account(page: Page, id: String = page[ID]): Account? = accounts(page).firstOrNull { it.id == id }
 
+    private val mine by derivedStateOf { identities(accounts.orEmpty()) }
+    private val made = identities(samples)
+
+    /** How this account is told apart from the others in the wallet of this page. */
+    fun identity(page: Page, account: Account): Identity =
+        (if (page.screen.sample) made else mine)[account.id] ?: identities(listOf(account)).getValue(account.id)
+
     fun open(screen: Screen, vararg fields: Pair<String, String>) {
         dismiss()
         val from = page
@@ -248,7 +256,7 @@ internal class WalletModel(
         when {
             // The codes belong to the list they were chosen from.
             panel?.sheet == Sheet.QR && page[ID].isEmpty() -> show(Sheet.RECEIVE)
-            panel?.sheet == Sheet.OLDER && fileFor.isEmpty() -> show(Sheet.FILE, FILE to panel?.get(FILE).orEmpty())
+            panel?.sheet == Sheet.OLDER -> show(Sheet.FILE, FILE to panel?.get(FILE).orEmpty())
             panel != null -> close()
             stack.size > 1 -> {
                 val left = stack.removeAt(stack.lastIndex)
@@ -367,7 +375,7 @@ internal class WalletModel(
     /** Applies a change to what is on disk, so nothing is shown that was not saved. */
     private fun change(edit: (List<Account>) -> List<Account>, file: Boolean = false, done: () -> Unit) =
         work("Nothing was changed", file) {
-            accounts = withContext(disk) { edit(store.read()).also(store::write) }
+            accounts = withContext(disk) { store.change(edit) }
             motion.settle()
             dismiss()
             done()
@@ -388,8 +396,8 @@ internal class WalletModel(
     }
 
     /** Shows what happened, once the sheet is gone. */
-    private fun mark(kind: Change.Kind, account: Account, whole: Int, row: Int = 0) {
-        val now = Change(kind, account, row, motion, whole)
+    private fun mark(kind: Change.Kind, account: Account, whole: Int, row: Int = 0, who: Identity = identity(page, account)) {
+        val now = Change(kind, account, who, row, motion, whole)
         recent = now
         val wait = if (kind == Change.Kind.SWITCHED) 0 else leaving?.surface?.goes ?: 0
         now.clock.turn(1f, whole, wait = wait, even = true) { if (recent === now) recent = null }
@@ -419,11 +427,12 @@ internal class WalletModel(
     fun remove(id: String) {
         val row = accounts.orEmpty().indexOfFirst { it.id == id }
         val account = accounts?.getOrNull(row) ?: return
+        val who = identity(page, account)
         change({ now -> now.filterNot { it.id == id } }) {
             home(scroll = stack[0].scroll.value)
             // Only its name and planet are still seen.
             val rest = account.copy(address = null, snapshot = account.snapshot?.copy(balances = emptyList()))
-            mark(Change.Kind.REMOVED, rest, Timing.ROW_LEAVES + Timing.GAP, row)
+            mark(Change.Kind.REMOVED, rest, Timing.ROW_LEAVES + Timing.GAP, row, who)
         }
     }
 
@@ -438,9 +447,7 @@ internal class WalletModel(
         val first = now?.takeIf { last == null }
         change({ now ->
             val account = now.firstOrNull { it.id == id } ?: throw WalletException("This account is no longer in Voyager.")
-            if (account.network != snapshot.network) {
-                throw WalletException("This file is for ${snapshot.network.title}, but ${account.name} is on ${account.network.title}.")
-            }
+            snapshot.mustFit(account)
             now.map { if (it.id == id) it.copy(snapshot = snapshot) else it }
         }, file = true) {
             if (page[ID] != id) home(open = id)
@@ -478,7 +485,8 @@ internal class WalletModel(
                 // The app that has the file may never answer, and nothing ends that wait. What it says later is ignored.
                 val file = viewModelScope.async(Dispatchers.IO) { importSnapshot(resolver, uri) }
                 val snapshot = withTimeoutOrNull(FILE_LIMIT) { file.await() } ?: throw WalletException(FILE_UNREAD)
-                if (fileFor.isEmpty()) show(Sheet.FILE, FILE to snapshot.toJson().toString()) else attach(fileFor, snapshot)
+                accounts?.firstOrNull { it.id == fileFor }?.let(snapshot::mustFit)
+                show(Sheet.FILE, FILE to snapshot.toJson().toString())
             } catch (reason: WalletException) {
                 warn(Problem("Cannot open this file", reason.message.orEmpty(), another = true), file = true)
             } finally {
@@ -496,6 +504,10 @@ internal class WalletModel(
         const val SAMPLE_HIDDEN = "sample hidden"
         const val FILE_FOR = "file"
     }
+}
+
+private fun Snapshot.mustFit(account: Account) {
+    if (account.network != network) throw WalletException("This file is for ${network.title}, but ${account.name} is on ${account.network.title}.")
 }
 
 internal fun twin(network: Network, address: String, accounts: List<Account>): Account? =

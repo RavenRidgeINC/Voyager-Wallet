@@ -178,7 +178,7 @@ private fun RemovedRow(change: Change, first: Boolean) {
         Arrangement.spacedBy(10.dp), Alignment.CenterVertically,
     ) {
         Planet(change.account.network, 32.dp, sketch = change.account.snapshot == null)
-        Named(change.account.name, change.account.network.title)
+        Identified(change.who, always = false)
     }
 }
 
@@ -188,21 +188,22 @@ private fun WalletModel.openAccount(page: Page, account: Account) =
 @Composable
 private fun AccountRow(model: WalletModel, page: Page, account: Account, first: Boolean, modifier: Modifier, openFile: (String) -> Unit) {
     val quiet = LocalPalette.current.quiet
+    val who = model.identity(page, account)
     val height = if (!page.screen.sample) 68.dp else if (account.coins.size > 1) 73.dp else 58.dp
     Row(
-        modifier.lineAbove(!first).press(label = "Open account", row = beyond) { model.openAccount(page, account) }
+        modifier.lineAbove(!first).press(row = beyond) { model.openAccount(page, account) }
             .fillMaxWidth().heightIn(min = height),
         Arrangement.spacedBy(10.dp), Alignment.CenterVertically,
     ) {
         Planet(account.network, 32.dp, sketch = account.snapshot == null)
         Sides(
-            Modifier.weight(1f).padding(vertical = if (account.snapshot == null) 0.dp else 5.dp), gap = 8.dp,
-            start = { Named(account.name, account.network.title) },
+            Modifier.weight(1f).padding(vertical = if (account.snapshot == null && !who.twin) 0.dp else 5.dp), gap = 8.dp,
+            start = { Identified(who, "Open ${who.spoken}", always = false) },
             end = {
                 Column(Modifier, if (account.snapshot == null) Arrangement.spacedBy((-4).dp) else Arrangement.Top, Alignment.End) {
                     if (account.snapshot == null) {
                         Quiet(NO_BALANCE, Type.small, Modifier.padding(top = 8.dp))
-                        val spoken = "Open a balance file for ${account.name}"
+                        val spoken = "Open a balance file for ${who.spoken}"
                         Link("Open file", { openFile(account.id) }, enabled = !model.opening, spoken = spoken)
                     } else if (page.screen.sample) {
                         Amount(worth(account.coins), model.hidden(page), Type.strong)
@@ -269,22 +270,27 @@ private fun CoinRow(model: WalletModel, page: Page, coin: CoinTotal, fold: Fold,
                 uncover(0f, size.height * fold.clock.at) { this@drawWithContent.drawContent() }
             }.padding(bottom = 10.dp),
         ) {
-            for (holding in coin.holdings) Holder(holding, model.hidden(page)) { model.openAccount(page, holding.account) }
+            for (holding in coin.holdings) {
+                val who = model.identity(page, holding.account)
+                Holder(holding, who, model.hidden(page)) { model.openAccount(page, holding.account) }
+            }
         }
     }
 }
 
 @Composable
-private fun Holder(holding: Holding, hidden: Boolean, onOpen: () -> Unit) = Row(
-    Modifier.press(label = "Open account", row = beyond, onClick = onOpen).fillMaxWidth().heightIn(min = 48.dp),
+private fun Holder(holding: Holding, who: Identity, hidden: Boolean, onOpen: () -> Unit) = Row(
+    Modifier.press(row = beyond, onClick = onOpen).fillMaxWidth().heightIn(min = 48.dp),
     Arrangement.spacedBy(10.dp), Alignment.CenterVertically,
 ) {
     Planet(holding.account.network, 22.dp)
     Sides(
         Modifier.weight(1f), gap = 10.dp,
         start = {
-            val whose = "${holding.account.name} · ${holding.account.network.title}"
-            Text(whose, Modifier.padding(start = 2.dp), LocalPalette.current.action, style = Type.tinyStrong)
+            Column(Modifier.padding(start = 2.dp).clearAndSetSemantics { contentDescription = "Open ${who.spoken}" }) {
+                Text("${who.name} · ${who.network}", color = LocalPalette.current.action, style = Type.tinyStrong)
+                if (who.twin) Mark(who)
+            }
         },
         end = { Amount(holding.balance.shown(), hidden, Type.tinyMedium) },
     )

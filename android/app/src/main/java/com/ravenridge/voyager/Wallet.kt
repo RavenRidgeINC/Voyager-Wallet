@@ -34,6 +34,7 @@ internal data class Balance(val symbol: String, val amount: String) {
             else -> null
         }
     val label get() = if (symbol == "XMR total") coin else symbol
+    val none get() = amount == "0"
     val name get() = coinName(coin) + part?.let { ", $it" }.orEmpty()
 }
 
@@ -64,6 +65,8 @@ internal data class Account(
     val network: Network,
     val address: String? = null,
     val snapshot: Snapshot? = null,
+    /** Tells accounts without an address apart. It is given when the account is saved and never changes. */
+    val number: Int = 0,
 ) {
     /** The balance itself, without the parts it is made of. */
     val coins get() = snapshot?.balances.orEmpty().filter { it.part == null }
@@ -140,7 +143,7 @@ internal fun loadSampleAccounts(): List<Account>? = try {
         val network = Network.of(entry.getString("chain"))
         val snapshot = parseSnapshot(NativeWallet.demo(network.id))
         if (snapshot.network != network || snapshot.observedAt != 0L) throw JSONException("Wrong sample balance")
-        Account(entry.getString("id"), entry.getString("name"), network, entry.getString("address").ifEmpty { null }, snapshot)
+        Account(entry.getString("id"), entry.getString("name"), network, entry.getString("address").ifEmpty { null }, snapshot, index + 1)
     }.takeIf { it.isNotEmpty() }
 } catch (_: LinkageError) {
     null
@@ -163,24 +166,51 @@ internal fun inspect(text: String): Inspection {
 internal fun sameAddress(network: Network, first: String, second: String) =
     NativeWallet.compareAddresses(network.id, first, second) == 1
 
+/** What tells an account apart from the others in its wallet: every row, question and name for a screen reader takes it from here. */
+internal class Identity(account: Account, val preview: String?, /** Whether another one has this name on this network. */ val twin: Boolean) {
+    val name = account.name
+    val network = account.network.title
+    private val marks = listOfNotNull(preview).ifEmpty { listOf("No address", "Account ${account.number}") }
+    val mark = marks.joinToString(" · ")
+    val spoken = (listOf(name, network) + marks).joinToString()
+}
+
+/** By the ID of the account. This needs the whole wallet, because an address is only shortened as far as it still differs from the others. */
+internal fun identities(accounts: List<Account>): Map<String, Identity> {
+    val addresses = accounts.mapNotNull { it.address }
+    val short = NativeWallet.previews(addresses.joinToString(" ")).split(' ')
+    // Rather a whole address than one in the wrong place.
+    val previews = if (short.size == addresses.size) addresses.zip(short).toMap() else emptyMap()
+    return accounts.associate { account ->
+        val twin = accounts.any { it.id != account.id && it.network == account.network && it.name.equals(account.name, ignoreCase = true) }
+        account.id to Identity(account, account.address?.let { previews[it]?.ifEmpty { null } ?: it }, twin)
+    }
+}
+
 /** How much of a coin one account has. */
 internal class Holding(val account: Account, val balance: Balance)
 
-/** One coin across the accounts that have a balance of it. */
+/** One coin and the accounts that have some of it, or all that could if nobody has any. */
 internal class CoinTotal(val total: Balance, val holdings: List<Holding>)
 
-/** What accounts add up to, in the order of the networks. An account without a balance is not [included], and never counted as zero. */
+/** What accounts add up to. An account without a balance is not [included], and never counted as zero. */
 internal class Overview(val coins: List<CoinTotal>, val included: Int, val oldest: Long?)
 
+/** The order on the page. "XMR unlocked" is already part of the total. */
+private val coinOrder = listOf("ETH", "USDC", "BTC", "SOL", "NEAR", "NEAR locked", "XMR total")
+
+/** The web app has the same rule in crates/web/src/holdings.rs. */
 internal fun overview(accounts: List<Account>): Overview {
-    val coins = accounts.flatMap { account -> account.snapshot?.balances.orEmpty().map { Holding(account, it) } }
-        .filter { it.balance.symbol != "XMR unlocked" } // already part of the total
-        .sortedWith(compareBy({ it.balance.part != null }, { it.account.network }))
-        .groupBy { it.balance.symbol }
-        .map { (symbol, holdings) ->
-            val sum = NativeWallet.sum(holdings.joinToString(" ") { it.balance.amount })
-            CoinTotal(Balance(symbol, sum), holdings)
+    val all = coinOrder.mapNotNull { symbol ->
+        val holdings = accounts.flatMap { account ->
+            account.snapshot?.balances.orEmpty().filter { it.symbol == symbol }.map { Holding(account, it) }
         }
+        if (holdings.isEmpty()) return@mapNotNull null
+        val total = Balance(symbol, NativeWallet.sum(holdings.joinToString(" ") { it.balance.amount }))
+        CoinTotal(total, if (total.none) holdings else holdings.filterNot { it.balance.none })
+    }
+    // A coin nobody has only matters if there is nothing else to show.
+    val coins = all.filterNot { it.total.none }.ifEmpty { all }
     val read = accounts.mapNotNull { it.snapshot }
     return Overview(coins, read.size, read.filterNot { it.inFuture }.minOfOrNull { it.observedAt })
 }

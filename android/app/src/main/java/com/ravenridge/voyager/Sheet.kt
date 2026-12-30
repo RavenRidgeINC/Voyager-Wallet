@@ -113,7 +113,8 @@ internal class Surface(motion: Motion, val moves: Boolean, there: Boolean = fals
  */
 @Composable
 internal fun BottomSheet(
-    model: WalletModel, panel: Panel, title: String, onBack: (() -> Unit)? = null, content: @Composable ColumnScope.() -> Unit,
+    model: WalletModel, panel: Panel, title: String, onBack: (() -> Unit)? = null, spoken: String? = null,
+    content: @Composable ColumnScope.() -> Unit,
 ) {
     val colors = LocalPalette.current
     val focus = remember { FocusRequester() }
@@ -133,7 +134,7 @@ internal fun BottomSheet(
                 .background(colors.sheet, RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp))
                 .pointerInput(Unit) { detectTapGestures { } }
                 .semantics {
-                    paneTitle = title
+                    paneTitle = spoken ?: title
                     isTraversalGroup = true
                     dialog()
                     dismiss { model.close(); true }
@@ -154,7 +155,7 @@ internal fun BottomSheet(
                     Arrangement.spacedBy(4.dp), Alignment.CenterVertically,
                 ) {
                     if (onBack != null) Box(Modifier.offset(x = (-14).dp)) { IconButton(Icons.back, "Back", onBack, colors.quiet) }
-                    Heading(title, Modifier.weight(1f).offset(x = if (onBack != null) (-14).dp else 0.dp), Type.sheet)
+                    Heading(title, Modifier.weight(1f).offset(x = if (onBack != null) (-14).dp else 0.dp).spoken(spoken), Type.sheet)
                     IconButton(Icons.close, "Close", model::close, colors.quiet)
                 }
             }

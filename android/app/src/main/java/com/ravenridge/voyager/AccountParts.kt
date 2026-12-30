@@ -90,6 +90,21 @@ internal fun BigAmounts(
     }
 }
 
+/** The start and end of the address or, without one, the number of the account. */
+@Composable
+internal fun Mark(who: Identity) = Text(who.mark, style = if (who.preview == null) Type.note else Type.preview)
+
+/**
+ * Name, network and [Mark], one below the other. If not [always], the mark is only there when another account looks the same without it.
+ * A screen reader says all three either way, in [spoken].
+ */
+@Composable
+internal fun Identified(who: Identity, spoken: String = who.spoken, modifier: Modifier = Modifier, always: Boolean = true) =
+    Column(modifier.clearAndSetSemantics { contentDescription = spoken }) {
+        Named(who.name, who.network)
+        if (always || who.twin) Mark(who)
+    }
+
 /** Hides every amount in the wallet this [page] belongs to, or shows them again. */
 @Composable
 internal fun Eye(model: WalletModel, page: Page, color: Color = LocalPalette.current.quiet, tight: Boolean = false) {

@@ -1,8 +1,6 @@
 package com.ravenridge.voyager
 
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Text
@@ -10,9 +8,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.Placeable
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 
 internal const val ALL_NETWORKS = "All networks"
 
@@ -36,12 +39,14 @@ internal fun PanelSheet(model: WalletModel, panel: Panel, openFile: (String) -> 
             }
         }
         Sheet.SWITCH -> BottomSheet(model, panel, "Choose account") {
-            for (other in accounts) AccountItem(other, other.id == page[ID]) {
+            for (other in accounts) AccountItem(model, panel, other, "Choose", other.id == page[ID]) {
                 if (other.id == page[ID]) model.close() else model.switch(page, other)
             }
         }
         Sheet.FROM -> BottomSheet(model, panel, "Send from") {
-            for (other in accounts) if (other.address != null) AccountItem(other, other.id == page[ID]) { sendFrom(model, page, other) }
+            for (other in accounts) if (other.address != null) {
+                AccountItem(model, panel, other, "Send from", other.id == page[ID]) { sendFrom(model, page, other) }
+            }
         }
         Sheet.COIN -> BottomSheet(model, panel, "Choose coin") {
             for (balance in account?.coins.orEmpty()) Item({ sendCoin(model, page, balance.coin) }, balance.coin == page[COIN]) {
@@ -52,10 +57,7 @@ internal fun PanelSheet(model: WalletModel, panel: Panel, openFile: (String) -> 
         Sheet.QR -> model.account(page, panel[ID])?.let { Code(model, panel, it) }
         Sheet.OLDER -> OlderFile(model, panel)
         Sheet.RENAME -> if (account != null) Rename(model, panel, account)
-        Sheet.REMOVE -> if (account != null) BottomSheet(model, panel, "Remove ${account.name}?") {
-            Note("This removes the account from Voyager. $MONEY_STAYS")
-            Answers("Remove account", { model.remove(account.id) }, model::close, Kind.DANGER, enabled = !model.saving)
-        }
+        Sheet.REMOVE -> if (account != null) Remove(model, panel, account)
         Sheet.FORGET -> BottomSheet(model, panel, "Forget everything?") {
             Note("This deletes every account, address and balance from this phone. $MONEY_STAYS")
             Answers("Forget everything", model::forgetEverything, model::close, Kind.DANGER, enabled = !model.saving)
@@ -83,32 +85,64 @@ private fun ProblemSheet(model: WalletModel, panel: Panel, problem: Problem, ope
     }
 
 @Composable
-private fun Answers(yes: String, onYes: () -> Unit, onNo: () -> Unit, kind: Kind = Kind.MAIN, enabled: Boolean = true) {
-    ActionButton(yes, onYes, Modifier.padding(top = 14.dp), kind, enabled = enabled)
+private fun Answers(
+    yes: String, onYes: () -> Unit, onNo: () -> Unit, kind: Kind = Kind.MAIN, enabled: Boolean = true, spoken: String? = null,
+) {
+    ActionButton(yes, onYes, Modifier.padding(top = 14.dp), kind, enabled = enabled, spoken = spoken)
     ActionButton("Cancel", onNo, Modifier.padding(top = 8.dp), Kind.OUTLINED)
 }
 
+/**
+ * An account to choose from. A screen reader says what that [does]. If the text needs the room, first the check mark goes and then the
+ * planet. The text is never cut off.
+ */
 @Composable
-private fun RowScope.AccountLine(account: Account) {
-    Planet(account.network, 32.dp, sketch = account.snapshot == null)
-    Named(account.name, account.network.title, Modifier.weight(1f))
+private fun AccountItem(model: WalletModel, panel: Panel, account: Account, does: String, chosen: Boolean? = null, onChoose: () -> Unit) {
+    val who = remember { model.identity(panel.page, account) }
+    val row = if (chosen == null) Modifier else Modifier.semantics { selected = chosen }
+    Layout(
+        content = {
+            Identified(who, "$does ${who.spoken}")
+            Planet(account.network, 32.dp, sketch = account.snapshot == null)
+            if (chosen == true) Sign(Icons.check, LocalPalette.current.action)
+        },
+        modifier = row.press(row = 0.dp, onClick = onChoose).fillMaxWidth().padding(8.dp),
+    ) { parts, constraints ->
+        val (gap, enough) = 10.dp.roundToPx() to 150.sp.roundToPx()
+        val signs = parts.drop(1).map { it.measure(Constraints()) }
+        val wanted = maxOf(enough, parts[0].maxIntrinsicWidth(Constraints.Infinity))
+        val room = { shown: List<Placeable> -> constraints.maxWidth - shown.sumOf { it.width + gap } }
+        val shown = if (room(signs) >= wanted) signs else signs.take(if (room(signs.take(1)) >= enough) 1 else 0)
+        val text = parts[0].measure(Constraints(maxWidth = room(shown)))
+        val height = maxOf(text.height, shown.maxOfOrNull { it.height } ?: 0)
+        layout(constraints.maxWidth, height) {
+            val start = if (shown.isEmpty()) 0 else shown[0].width + gap
+            text.placeRelative(start, (height - text.height) / 2)
+            shown.forEachIndexed { index, sign ->
+                sign.placeRelative(if (index == 0) 0 else constraints.maxWidth - sign.width, (height - sign.height) / 2)
+            }
+        }
+    }
 }
 
 @Composable
-private fun AccountItem(account: Account, chosen: Boolean? = null, onChoose: () -> Unit) = Item(onChoose, chosen) { AccountLine(account) }
+private fun Remove(model: WalletModel, panel: Panel, account: Account) {
+    // Once it is gone, the sheet still shows which one it was.
+    val who = remember { model.identity(panel.page, account) }
+    BottomSheet(model, panel, "Remove ${who.name}?", spoken = "Remove ${who.spoken}?") {
+        Quiet(who.network, Type.small)
+        Mark(who)
+        Note("This removes the account from Voyager. $MONEY_STAYS")
+        val remove = { model.remove(account.id) }
+        Answers("Remove account", remove, model::close, Kind.DANGER, enabled = !model.saving, spoken = "Remove account, ${who.spoken}")
+    }
+}
 
 @Composable
 private fun Receive(model: WalletModel, panel: Panel, accounts: List<Account>) = BottomSheet(model, panel, "Receive") {
-    val copy = copying(model)
-    val listed = accounts.filter { it.address != null }.sortedBy { it.network.title }
     if (panel.page.screen.sample) MadeUp()
-    for ((index, account) in listed.withIndex()) {
-        val open: () -> Unit = { model.show(Sheet.QR, ID to account.id) }
-        Row(Modifier.lineBelow(index < listed.lastIndex), verticalAlignment = Alignment.CenterVertically) {
-            Item(open, height = 65.dp, inset = 0.dp, modifier = Modifier.weight(1f)) { AccountLine(account) }
-            IconButton(Icons.copy, "Copy ${account.name} address", { copy(account) })
-            IconButton(Icons.qr, "QR code for ${account.name}", open)
-        }
+    for (account in accounts.filter { it.address != null }.sortedBy { it.network.title }) {
+        AccountItem(model, panel, account, "Show address and QR code for") { model.show(Sheet.QR, ID to account.id) }
     }
 }
 
@@ -133,7 +167,8 @@ private fun Code(model: WalletModel, panel: Panel, account: Account) {
             val coins = network.coins.joinToString(" or ")
             Note("Only send $coins on ${network.title} to this address. Anything else could be lost.", warn = true)
         }
-        ActionButton("Copy address", { copy(account) }, Modifier.padding(top = 14.dp), icon = Icons.copy)
+        val spoken = "Copy address for ${model.identity(panel.page, account).spoken}"
+        ActionButton("Copy address", { copy(account) }, Modifier.padding(top = 14.dp), icon = Icons.copy, spoken = spoken)
     }
 }
 
@@ -149,21 +184,36 @@ private fun Rename(model: WalletModel, panel: Panel, account: Account) = BottomS
 @Composable
 private fun OpenedFile(model: WalletModel, panel: Panel) {
     val snapshot = remember { parseSnapshot(panel[FILE]) }
-    // Once it was used, the sheet still shows the choice there was.
+    // Once it was used, the sheet still shows the choice there was. From an account there is none.
+    val only = remember { model.account(panel.page, model.fileFor) }
     val matching = remember { model.accounts.orEmpty().filter { it.network == snapshot.network } }
     BottomSheet(model, panel, "${snapshot.network.title} balance") {
         for (balance in snapshot.balances) Entry(balance.part?.let { "${balance.coin}, $it" } ?: balance.coin) {
             Amount(shown(balance.amount, balance.coin), model.hidden(panel.page), Type.amountMedium)
         }
         Note(snapshot.dated("Reported"))
+        if (only != null) {
+            UseFor(model, panel, only, snapshot)
+            return@BottomSheet
+        }
         Note(if (matching.isEmpty()) "Open as a new account." else "Open as a new account or update a matching account.")
         val add = { model.add(snapshot.network, null, snapshot = snapshot) }
         ActionButton("New account without an address", add, Modifier.padding(top = 14.dp), enabled = !model.saving)
-        for (account in matching) AccountItem(account) { model.attach(account.id, snapshot) }
+        for (account in matching) AccountItem(model, panel, account, "Use balance file for") { model.attach(account.id, snapshot) }
     }
 }
 
-/** The balance of an account and a file that is older, or whose date is wrong. Coming from the list of accounts, back leads to it. */
+/** A file that was opened from an account is for that one. */
+@Composable
+private fun UseFor(model: WalletModel, panel: Panel, account: Account, snapshot: Snapshot) {
+    val who = remember { model.identity(panel.page, account) }
+    Note("Nothing in the file says whose balance it is.")
+    Identified(who, modifier = Modifier.padding(top = 14.dp))
+    val use = { model.attach(account.id, snapshot) }
+    ActionButton("Use it for ${who.name}", use, Modifier.padding(top = 14.dp), enabled = !model.saving, spoken = "Use it for ${who.spoken}")
+}
+
+/** The balance of an account and a file that is older, or whose date is wrong. */
 @Composable
 private fun OlderFile(model: WalletModel, panel: Panel) {
     // Once the file was used, the sheet still shows both.
@@ -172,20 +222,23 @@ private fun OlderFile(model: WalletModel, panel: Panel) {
     if (account?.snapshot == null) return
     val future = remember { file.inFuture }
     val title = if (future) "Date in the future" else "This file is older"
-    BottomSheet(model, panel, title, onBack = if (model.fileFor.isEmpty()) model::back else null) {
+    val who = remember { model.identity(panel.page, account) }
+    val (keep, take) = if (future) "Keep current balance" to "Use this file" else "Keep newer balance" to "Use older file"
+    BottomSheet(model, panel, title, onBack = model::back) {
         val hidden = model.hidden(panel.page)
-        Reading(account.name, account.snapshot, hidden, Modifier.padding(top = 8.dp, bottom = 12.dp))
-        Reading("Balance file", file, hidden, Modifier.lineAbove().padding(top = 13.dp, bottom = 8.dp))
-        ActionButton(if (future) "Keep current balance" else "Keep newer balance", model::close, Modifier.padding(top = 14.dp))
+        Reading(account.snapshot, hidden, Modifier.padding(top = 8.dp, bottom = 12.dp)) { Identified(who) }
+        Reading(file, hidden, Modifier.lineAbove().padding(top = 13.dp, bottom = 8.dp)) { Text("Balance file", style = Type.strong) }
+        ActionButton(keep, model::close, Modifier.padding(top = 14.dp), spoken = "$keep for ${who.spoken}")
         val replace = { model.attach(account.id, file, anyway = true) }
-        ActionButton(if (future) "Use this file" else "Use older file", replace, Modifier.padding(top = 8.dp), Kind.OUTLINED, enabled = !model.saving)
+        val below = Modifier.padding(top = 8.dp)
+        ActionButton(take, replace, below, Kind.OUTLINED, enabled = !model.saving, spoken = "$take for ${who.spoken}")
     }
 }
 
 @Composable
-private fun Reading(label: String, snapshot: Snapshot, hidden: Boolean, modifier: Modifier) =
+private fun Reading(snapshot: Snapshot, hidden: Boolean, modifier: Modifier, whose: @Composable () -> Unit) =
     Column(modifier.fillMaxWidth().semantics(mergeDescendants = true) {}) {
-        Text(label, style = Type.strong)
+        whose()
         Quiet(minute(snapshot.observedAt), Type.note, Modifier.padding(top = 2.dp, bottom = 6.dp))
         for (balance in snapshot.balances) Amount(balance.shown(), hidden, Type.reading, align = TextAlign.Start)
     }

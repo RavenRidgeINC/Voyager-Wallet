@@ -49,7 +49,7 @@ internal fun AccountPage(model: WalletModel, page: Page, account: Account, openF
             receive()
         }
         if (account.address == null) {
-            Note("This account has no public address.")
+            Note(model.identity(page, account).mark)
         } else {
             val copy = copying(model)
             SectionTitle("Public address", Modifier.padding(top = 17.dp)) { Link("Copy", { copy(account) }, before = Icons.copy) }

@@ -27,8 +27,25 @@ private val accountId = Regex("[0-9a-f-]{1,36}")
  * through the Rust checks, and a file that fails them is never changed or replaced on its own.
  */
 internal class AccountStore(private val file: File) {
-    fun read(): List<Account> = try {
-        if (file.exists()) parse(readText()) else emptyList()
+    fun read(): List<Account> {
+        val saved = saved()
+        val numbered = saved.numbered()
+        if (numbered != saved) try {
+            write(numbered)
+        } catch (_: WalletException) {
+            // Earlier versions saved no numbers. Until something is saved, each account gets the same one again.
+        }
+        return numbered.accounts
+    }
+
+    /** Applies a change to what is on disk and returns what was saved. */
+    fun change(edit: (List<Account>) -> List<Account>): List<Account> {
+        val saved = saved().numbered()
+        return saved.copy(accounts = edit(saved.accounts)).numbered().also(::write).accounts
+    }
+
+    private fun saved(): Saved = try {
+        if (file.exists()) parse(readText()) else Saved(emptyList(), 0)
     } catch (_: IOException) {
         throw unreadable()
     } catch (_: JSONException) {
@@ -38,10 +55,10 @@ internal class AccountStore(private val file: File) {
         throw unreadable()
     }
 
-    fun write(accounts: List<Account>) {
-        val text = format(accounts)
+    private fun write(saved: Saved) {
+        val text = format(saved)
         // Goes through the same checks as when it is read, so nothing is saved that they would refuse later.
-        if (runCatching { parse(text) }.getOrNull() != accounts) throw WalletException("This account or balance isn’t valid.")
+        if (runCatching { parse(text) }.getOrNull() != saved) throw WalletException("This account or balance isn’t valid.")
         val temporary = File(file.path + ".new")
         try {
             FileOutputStream(temporary).use { output ->
@@ -81,23 +98,41 @@ internal class AccountStore(private val file: File) {
     private fun unreadable() = WalletException("Voyager can’t read your saved accounts.")
 }
 
-private fun format(accounts: List<Account>): String {
-    val items = accounts.map { account ->
-        JSONObject().put("id", account.id).put("name", account.name).put("network", account.network.id)
-            .put("address", account.address).put("balance", account.snapshot?.toJson())
+/** What the file holds. [last] is the highest number an account ever had, so that none is given twice, also after a removal. */
+private data class Saved(val accounts: List<Account>, val last: Int) {
+    /** Gives accounts without a number the next ones, in their order. */
+    fun numbered(): Saved {
+        var next = last
+        val all = accounts.map { if (it.number > 0) it else it.copy(number = ++next) }
+        return Saved(all, next)
     }
-    return JSONObject().put("version", STORE_VERSION).put("accounts", JSONArray(items)).toString()
 }
 
-private fun parse(text: String): List<Account> {
+private fun format(saved: Saved): String {
+    val items = saved.accounts.map { account ->
+        JSONObject().put("id", account.id).put("number", account.number).put("name", account.name).put("network", account.network.id)
+            .put("address", account.address).put("balance", account.snapshot?.toJson())
+    }
+    return JSONObject().put("version", STORE_VERSION).put("last_number", saved.last).put("accounts", JSONArray(items)).toString()
+}
+
+private fun parse(text: String): Saved {
     val document = JSONObject(text)
     require(document.getInt("version") == STORE_VERSION)
     val items = document.getJSONArray("accounts")
     require(items.length() <= MAX_ACCOUNTS)
     val accounts = List(items.length()) { parseAccount(items.getJSONObject(it)) }
     require(accounts.distinctBy { it.id }.size == accounts.size)
-    return accounts
+    val numbers = accounts.map { it.number }.filter { it > 0 }
+    require(numbers.distinct().size == numbers.size)
+    val highest = numbers.maxOrNull() ?: 0
+    val last = if (document.has("last_number")) document.getNumber("last_number") else highest
+    require(last >= highest)
+    return Saved(accounts, last)
 }
+
+/** A whole number above zero. Android's own function also takes texts and cuts off fractions. */
+private fun JSONObject.getNumber(name: String): Int = (get(name) as? Int ?: 0).also { require(it > 0) }
 
 private fun parseAccount(item: JSONObject): Account {
     val network = Network.of(item.getString("network"))
@@ -110,6 +145,7 @@ private fun parseAccount(item: JSONObject): Account {
         network = network,
         address = if (item.has("address")) item.getString("address") else null,
         snapshot = if (item.has("balance")) checkedSnapshot(item.getJSONObject("balance").toString()) else null,
+        number = if (item.has("number")) item.getNumber("number") else 0,
     )
     require(accountId.matches(account.id))
     val address = account.address
