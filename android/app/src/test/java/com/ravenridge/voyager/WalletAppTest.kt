@@ -11,6 +11,8 @@ import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.performClick
 import org.json.JSONArray
@@ -38,7 +40,7 @@ class WalletAppTest {
     @get:Rule(order = 1)
     val screen = createEmptyComposeRule()
 
-    private lateinit var activity: MainActivity
+    private lateinit var activity: TestWalletActivity
     private val file get() = File(RuntimeEnvironment.getApplication().noBackupFilesDir, "accounts.json")
     private val ones = "0x" + "1".repeat(40)
     private val twos = "0x" + "2".repeat(40)
@@ -55,7 +57,47 @@ class WalletAppTest {
             file.parentFile!!.mkdirs()
             file.writeText(JSONObject().put("version", 1).put("accounts", JSONArray(accounts.toList())).toString())
         }
-        activity = Robolectric.buildActivity(MainActivity::class.java).setup().get()
+        activity = Robolectric.buildActivity(TestWalletActivity::class.java).setup().get()
+    }
+
+    @Test
+    fun protectWalletWindowAndReviewBothBalances() {
+        launch()
+        val flag = android.view.WindowManager.LayoutParams.FLAG_SECURE
+        assertEquals(flag, activity.window.attributes.flags and flag)
+        val to = samplePayee(Network.ETHEREUM)
+        val report = JSONObject(NativeWallet.review("ethereum", "main", to, "USDC", "10.25"))
+        assertEquals(to, report.getString("recipient"))
+        assertEquals("1.24374", report.getJSONArray("changes").getJSONObject(1).getString("after"))
+        assertEquals("", NativeWallet.review("base", "main", to, "ETH", "0.00001"))
+    }
+
+    @Test
+    fun reviewSampleTransferOnScreen() {
+        launch()
+        tap("Try the sample wallet")
+        tap("Send")
+        tap("Example")
+        screen.onAllNodes(hasSetTextAction())[1].performTextInput("0.1")
+        tap("Review")
+        see("Balance changes")
+        see("1.245 → 1.14458")
+        see("Offline example only. Fixed fee. No execution, signing or sending.")
+        tap("Done")
+        see("Sample wallet")
+    }
+
+    @Test
+    fun exampleRecipientsPassTheSameChecksAsTypedOnes() {
+        for (account in loadSampleAccounts()!!.filter { it.address != null }) {
+            val network = account.network
+            val lookalike = fakePayee(network)
+            val payee = recipient(account, lookalike) as Recipient.Usable
+            assertEquals(samplePayee(network), payee.twin)
+            val asset = network.coins.first()
+            val report = JSONObject(NativeWallet.review(network.id, account.id, payee.address, asset, "0.00001"))
+            assertEquals(lookalike, report.getString("recipient"))
+        }
     }
 
     private fun see(what: SemanticsMatcher) = screen.waitUntil(what.description, 20_000) { screen.onAllNodes(what).fetchSemanticsNodes().isNotEmpty() }
@@ -88,7 +130,7 @@ class WalletAppTest {
         override fun delete(uri: Uri, where: String?, args: Array<String>?) = 0
     }
 
-    private fun saved() = JSONObject(file.readText()).getJSONArray("accounts").let { all -> List(all.length()) { all.getJSONObject(it) } }
+    private fun saved() = JSONObject(activity.keys.savedText(file)).getJSONArray("accounts").let { all -> List(all.length()) { all.getJSONObject(it) } }
 
     @Test
     fun `the app opens`() {
@@ -149,4 +191,10 @@ class WalletAppTest {
         see("Open Main, Ethereum, 0x1111…1111")
         screen.onAllNodes(hasContentDescription("Open Main", substring = true)).assertCountEquals(1)
     }
+}
+
+
+class TestWalletActivity : MainActivity() {
+    internal val keys = TestAccountKeys()
+    internal override fun accountKeys(): AccountKeys = keys
 }

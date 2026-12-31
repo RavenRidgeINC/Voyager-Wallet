@@ -78,11 +78,7 @@ async fn read_evm(
     url: &str,
     request: &mut impl AsyncFnMut(&str, Option<Value>) -> Result<Value, Error>,
 ) -> Result<(String, Vec<Balance>), Error> {
-    let (chain_id, usdc) = match chain {
-        Chain::Ethereum => (1_u32, "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48"),
-        Chain::Base => (8453_u32, "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913"),
-        _ => return Err(Error::InvalidInput),
-    };
+    let (chain_id, usdc) = chain.evm().ok_or(Error::InvalidInput)?;
     let actual_chain = rpc(request, url, 1, "eth_chainId", json!([])).await?;
     if hex_uint256(&actual_chain, false)? != BigUint::from(chain_id) {
         return Err(Error::Unavailable);

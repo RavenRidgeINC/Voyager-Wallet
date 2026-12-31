@@ -7,7 +7,7 @@ from pathlib import Path
 
 registry = 'registry+https://github.com/rust-lang/crates.io-index'
 workspace = {'voyager-core', 'voyager-formats', 'voyager-drawing', 'voyager-live',
-             'voyager-desktop', 'voyager-android-jni', 'voyager-web'}
+             'voyager-desktop', 'voyager-android-jni', 'voyager-web', 'voyager-review', 'voyager-seed'}
 lock = tomllib.loads(Path('Cargo.lock').read_text())['package']
 hashes = {}
 for item in lock:
@@ -26,6 +26,11 @@ refs = {}
 components = []
 for package in data['packages']:
     name, version = package['name'], package['version']
+    # Check direct edges of every package, including target-specific edges.
+    # No application or intermediate library may import the isolated generator.
+    for dependency in package['dependencies']:
+        if dependency['name'] == 'voyager-seed' or (dependency['name'] == 'bip39' and name != 'voyager-seed'):
+            raise SystemExit(f'Unexpected recovery dependency in {name}')
     if name == 'voyager-core' and package['dependencies']:
         raise SystemExit('Core must stay independent of the UI and third-party packages')
     ref = f'{name}@{version}'

@@ -15,6 +15,7 @@ num-bigint = "0.4"
 
 # The browser brings its own transport and never talks to a local Monero wallet.
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+voyager-review = { path = "../review" }
 ureq = { version = "3", default-features = false, features = ["rustls"] }
 http-auth = { version = "0.1", default-features = false, features = ["digest-scheme"] }
 rustix = { version = "1", features = ["fs", "process"] }

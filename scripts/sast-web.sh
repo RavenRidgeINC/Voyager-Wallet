@@ -4,6 +4,12 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 export CLIPPY_CONF_DIR="$PWD/scripts/sast"
 target=wasm32-unknown-unknown
+# Check the resolved WASM graph, including indirect dependencies.
+graph=$(cargo tree --frozen --target "$target" -p voyager-web --edges normal --prefix none)
+if grep -Eq "^(voyager-(review|desktop|android-jni|signer|seed)|bip39) " <<<"$graph"; then
+    echo "Native wallet dependency linked to watch-only web app" >&2
+    exit 1
+fi
 # Without its policy Clippy would pass everything. This has to fail for this target, as in sast-rust.sh.
 work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT

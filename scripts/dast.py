@@ -54,6 +54,14 @@ def offline(work):
         "mode": "offline demo", "chain": "bitcoin", "symbol": "BTC", "amount": "0.08418499",
         "remaining": "0.00000001", "fee": "0.000015", "fee_symbol": "BTC",
     }, "Unexpected preview output")
+    request = {"kind": "near", "network_id": "mainnet", "signer_id": "sample-voyager.near",
+               "receiver_id": "sample-friend.near", "actions": [{"Transfer": {"deposit": "1"}}]}
+    review = [cli, "review", "near", "travel"]
+    output = run_native(work, "scoped offline review", review, payload=json.dumps(request))
+    require(json.loads(output)["amount"] == "0." + "0" * 23 + "1", "Incorrect yoctoNEAR conversion")
+    request["actions"].append({"FunctionCall": {"method_name": MARKER}})
+    for label, data in [("extra action", json.dumps(request)), ("oversized review", " " * 4097)]:
+        run_native(work, label, review, payload=data, error="Unsupported or malformed review request.")
     run_native(work, "address privacy", [cli, "snapshot", "bitcoin", MARKER],
                error="Check the public address and network.")
     rpc_error = "Check the local wallet RPC, login file and sync status."

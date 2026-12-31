@@ -46,7 +46,7 @@ jobs:
       - name: Check the shared crates on both Android targets
         run: |
           for target in aarch64-linux-android x86_64-linux-android; do
-            cargo build --frozen -p voyager-core -p voyager-formats -p voyager-drawing --target "$target"
+            cargo build --frozen -p voyager-core -p voyager-formats -p voyager-drawing -p voyager-seed --target "$target"
           done
       - name: Build and test the desktop without registry access
         run: |

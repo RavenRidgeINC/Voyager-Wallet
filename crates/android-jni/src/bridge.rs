@@ -220,6 +220,36 @@ pub extern "system" fn Java_com_ravenridge_voyager_NativeWallet_preview<'local>(
 
 #[allow(unsafe_code, reason = "JNI requires a stable export name")]
 #[unsafe(no_mangle)]
+pub extern "system" fn Java_com_ravenridge_voyager_NativeWallet_review<'local>(
+    mut env: EnvUnowned<'local>,
+    _this: JObject<'local>,
+    chain: JString<'local>,
+    account: JString<'local>,
+    to: JString<'local>,
+    symbol: JString<'local>,
+    amount: JString<'local>,
+) -> JString<'local> {
+    text_or(&mut env, "", |env| {
+        let inputs = read_strings(
+            env,
+            [
+                (&chain, MAX_CHAIN_BYTES),
+                (&account, 32),
+                (&to, 128),
+                (&symbol, MAX_SYMBOL_BYTES),
+                (&amount, MAX_AMOUNT_BYTES),
+            ],
+        )?;
+        Ok(inputs.and_then(|[network, id, recipient, asset, value]| {
+            let chain = voyager_core::Chain::parse(&network)?;
+            let report = voyager_review::review(chain, &id, &recipient, &asset, &value).ok()?;
+            serde_json::to_string(&report).ok()
+        }))
+    })
+}
+
+#[allow(unsafe_code, reason = "JNI requires a stable export name")]
+#[unsafe(no_mangle)]
 pub extern "system" fn Java_com_ravenridge_voyager_NativeWallet_most<'local>(
     mut env: EnvUnowned<'local>,
     _this: JObject<'local>,
