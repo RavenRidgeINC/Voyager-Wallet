@@ -229,6 +229,16 @@ def check(page, work):
         page.use("Add account")
         page.wait("The new account", lambda: len(page.find("main .rows > li")) == count)
 
+    page.use("Add account")
+    page.type("Public address", FIRST)
+    networks = page.wait("The choice of a network", lambda: page.find("main [type=radio]"))
+    networks = [[page.call("GET", each + what) for what in ("/computedlabel", "/enabled")] for each in networks]
+    expected = [["Ethereum", True], ["Base Already added", False], ["Arbitrum", True],
+                ["Optimism", True], ["Polygon", True]]
+    require(networks == expected, f"The networks to choose from are {networks}")
+    page.use("Back")
+    print("PASS an address can't be added twice on one network")
+
     for address in (FIRST, SECOND):
         page.use("Receive")
         page.use(f"Show address and QR code for {account(address)}")

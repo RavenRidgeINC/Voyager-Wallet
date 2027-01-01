@@ -26,6 +26,8 @@ The repository has no JavaScript files. `wasm-bindgen` generates the bindings du
 
 A page is a band with its edge, the text on that band and the content below it, each its own element. The home page and the sample wallet are the same code with other accounts. Questions, choices, QR codes and balance files open in the browser's own dialog above the page: a sheet from the bottom up to 680 px, a dialog or menu above that. The dialog keeps the focus inside, closes with Escape and gives the focus back. The planets are drawn by [voyager-drawing](../crates/drawing/src/lib.rs) on a canvas. [One style sheet](../crates/web/static/style.css) has the colours for light and dark, the type and the arrangement.
 
+An address that starts with `0x` works on five networks, and each is an account of its own. Voyager asks which one you mean and doesn't offer those that have the address already.
+
 Accounts may share a name and a network. Where you choose one, each shows its name, its network and a short form of its address that differs from all others in the wallet, or its number, such as **Account 7**, if it has no address. Other lists add that last part only to accounts that would look the same without it. The names screen readers get [come from the same place](../crates/web/src/identity.rs) and always have all three parts.
 
 [One file](../crates/web/src/motion.rs) has every duration and the clock behind them, [another](../crates/web/src/change.rs) how one page gives way to the next. A movement that turns around halfway goes on from where it is with the speed it has. Rust draws the frames, and asks for them only while something moves. With reduced motion everything is at its place at once.
@@ -50,12 +52,15 @@ Opening the page loads its own files. Nothing else is requested until you press 
 | --- | --- | --- |
 | Ethereum | `ethereum-rpc.publicnode.com` | chain ID, latest block, then ETH and USDC at that block, in four requests |
 | Base | `mainnet.base.org` | the same |
+| Arbitrum | `arbitrum-one-rpc.publicnode.com` | the same |
+| Optimism | `optimism-rpc.publicnode.com` | the same |
+| Polygon | `polygon-bor-rpc.publicnode.com` | the same, with POL instead of ETH |
 | Bitcoin | `blockstream.info` | confirmed amounts of the address, in one request |
 | NEAR | `rpc.mainnet.fastnear.com` | the account at the final block, in one request |
 | Solana | none | `api.mainnet-beta.solana.com` refuses requests from web pages. Use a balance file from `voyager snapshot solana ADDRESS`. |
 | Monero | none | An address can't show a balance. Use a balance file from `voyager snapshot monero`. |
 
-The service sees the address, your IP address and what every browser sends with a request, such as the origin of the page and the browser version. A service that is asked about several addresses can tell that they belong together. Voyager sends no cookies and no referrer, follows no redirect, waits at most 10 seconds for each request and reads at most 1 MiB. Accounts on the same network are asked about one after the other.
+The service sees the address, your IP address and what every browser sends with a request, such as the origin of the page and the browser version. A service that is asked about several addresses can tell that they belong together. The four names ending in `publicnode.com` belong to one service. Voyager sends no cookies and no referrer, follows no redirect, waits at most 10 seconds for each request and reads at most 1 MiB. Accounts on the same network are asked about one after the other.
 
 One service can't prove that its answer is right. An answer has to pass the shared balance rules, or the check counts as failed. After a failed check the last known balance stays in the totals, because a total that drops looks like lost money. The list calls that balance the last known one, and the lines under the totals count the failed checks and show the age of the oldest balance. The page of the account names the reason only if Voyager knows it: no connection, too many requests, no answer in time or no such NEAR account. The reason isn't saved. Leaving or reloading the page ends its checks, and that doesn't count as a failure.
 
@@ -67,7 +72,7 @@ Balance files are read in the browser and aren't uploaded. They contain no addre
 
 ## Headers a host must set
 
-The policy in `index.html` allows scripts and styles from the site itself, requests to the four services above, and no forms, frames or plugins. A page can't set all of its protection itself. Serve it over HTTPS on an origin of its own, because everything on the same origin can read the saved accounts, and send these headers with every file:
+The policy in `index.html` allows scripts and styles from the site itself, requests to the seven services above, and no forms, frames or plugins. A page can't set all of its protection itself. Serve it over HTTPS on an origin of its own, because everything on the same origin can read the saved accounts, and send these headers with every file:
 
 ```
 Content-Security-Policy: frame-ancestors 'none'
@@ -93,14 +98,14 @@ python3 scripts/web-smoke.py
 
 The tests use made-up answers and never the network. One of them compares the services in the page's policy with the ones in the shared code, so changing a provider means changing both. Another compares the classes in the pages with the style sheet.
 
-[The smoke test](../scripts/web-smoke.py) opens the built site in Chrome, with the headers above and made-up accounts. It needs Linux with `google-chrome`, a `chromedriver` of the same version and `openssl`, which GitHub's `ubuntu-24.04` runners have. It adds two accounts with the same name and network, receives with each, gives one of them a balance file and checks the other. A server on the same computer stands in for the provider of Base, and all other names lead nowhere. The test fails if anything is sent before the question is confirmed, if the provider is asked about the wrong address, if any other host is asked, or if the browser reports an error. CI runs it after every build.
+[The smoke test](../scripts/web-smoke.py) opens the built site in Chrome, with the headers above and made-up accounts. It needs Linux with `google-chrome`, a `chromedriver` of the same version and `openssl`, which GitHub's `ubuntu-24.04` runners have. It adds two accounts with the same name and network, tries to add one of them again, receives with each, gives one of them a balance file and checks the other. A server on the same computer stands in for the provider of Base, and all other names lead nowhere. The test fails if anything is sent before the question is confirmed, if the provider is asked about the wrong address, if any other host is asked, or if the browser reports an error. CI runs it after every build.
 
 It covers a short path in one browser. After a change to `browser`, the policy or the style sheet, open the built page too, watch the console and the network, and try it with a keyboard and on a phone.
 
 ## Not built
 
 - creating a wallet, signing, sending, transaction history
-- prices for your own accounts, and any coin besides ETH, USDC, BTC, SOL, NEAR and XMR
+- prices for your own accounts, and any coin besides ETH, USDC, BTC, SOL, NEAR, XMR and POL
 - balances of Solana and Monero without a file
 - encryption of the saved accounts, sync between browsers, export and import
 - working without a connection after the page was closed, installation as an app

@@ -5,7 +5,16 @@ use crate::store::Account;
 use crate::text::{ahead, coins};
 
 /// The order of the coins on the page.
-const COINS: [&str; 7] = ["ETH", "USDC", "BTC", "SOL", "NEAR", "NEAR locked", "XMR"];
+const COINS: [&str; 8] = [
+    "ETH",
+    "USDC",
+    "BTC",
+    "SOL",
+    "NEAR",
+    "NEAR locked",
+    "XMR",
+    "POL",
+];
 
 #[derive(Debug, Eq, PartialEq)]
 pub struct Coin<'a> {
@@ -110,6 +119,34 @@ mod tests {
             .collect();
         assert_eq!(eth, [(1, "1.245"), (2, "0.000000000000000001")]);
         assert_eq!((holdings.counted, holdings.oldest), (3, Some(40)));
+    }
+
+    #[test]
+    fn polygon_adds_pol_and_shares_usdc() {
+        let accounts = [
+            read(
+                account(1, "Main", Chain::Polygon, EVM),
+                1,
+                &["82.000000000000000001", "35.5"],
+            ),
+            read(
+                account(2, "Spending", Chain::Polygon, BASE),
+                1,
+                &["0.9", "0"],
+            ),
+            read(
+                account(3, "Main", Chain::Arbitrum, EVM),
+                1,
+                &["0.08", "170"],
+            ),
+        ];
+        let holdings = Holdings::of(&accounts, 100);
+        let sums = [
+            ("ETH", "0.08"),
+            ("USDC", "205.5"),
+            ("POL", "82.900000000000000001"),
+        ];
+        assert_eq!(totals(&holdings), sums);
     }
 
     #[test]

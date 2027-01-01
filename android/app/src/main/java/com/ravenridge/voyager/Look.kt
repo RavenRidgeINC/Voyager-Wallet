@@ -407,17 +407,14 @@ internal fun Sides(modifier: Modifier = Modifier, gap: Dp = 14.dp, start: @Compo
     }
 }
 
-/**
- * Buttons that fill one line: all of the same width if [even], otherwise each as wide as it needs and a share of the rest.
- * If they don't fit, each gets its own line.
- */
+/** Buttons that fill one line, each as wide as it needs and a share of the rest. If they don't fit, each gets its own line. */
 @Composable
-internal fun ButtonLine(modifier: Modifier = Modifier, gap: Dp = 14.dp, even: Boolean = false, content: @Composable () -> Unit) =
+internal fun ButtonLine(modifier: Modifier = Modifier, content: @Composable () -> Unit) =
     Layout(content, modifier.fillMaxWidth()) { buttons, constraints ->
-        val space = gap.roundToPx()
+        val space = 14.dp.roundToPx()
         val room = constraints.maxWidth - space * (buttons.size - 1)
         val wanted = buttons.map { it.maxIntrinsicWidth(Constraints.Infinity) }
-        val widths = wanted.map { if (even) room / buttons.size else it + (room - wanted.sum()) / buttons.size }
+        val widths = wanted.map { it + (room - wanted.sum()) / buttons.size }
         val beside = widths.indices.all { widths[it] >= wanted[it] }
         val placed = buttons.mapIndexed { index, button ->
             button.measure(Constraints.fixedWidth(if (beside) widths[index] else constraints.maxWidth))
@@ -717,20 +714,23 @@ internal fun Picker(text: String, picture: @Composable () -> Unit, onClick: () -
     Sign(Icons.down, LocalPalette.current.quiet)
 }
 
-/** One of a few answers next to each other. */
+/** One of a few answers below each other, which needs a group around it. One that is [taken] says why and can't be chosen. */
 @Composable
-internal fun Option(text: String, chosen: Boolean, picture: @Composable () -> Unit, onChoose: () -> Unit) {
+internal fun Option(text: String, chosen: Boolean, taken: String?, first: Boolean, picture: @Composable () -> Unit, onChoose: () -> Unit) {
     val colors = LocalPalette.current
-    val interaction = remember { MutableInteractionSource() }
     Row(
-        Modifier.focusFrame(interaction, 3.dp)
-            .selectable(chosen, interaction, indication = null, role = Role.RadioButton, onClick = onChoose)
-            .border(if (chosen) 2.dp else 1.dp, if (chosen) colors.action else colors.edge, rounded)
-            .heightIn(min = 52.dp).padding(horizontal = 13.dp, vertical = 10.dp),
-        Arrangement.spacedBy(10.dp), Alignment.CenterVertically,
+        Modifier.lineAbove(!first).semantics { selected = chosen }
+            .press(enabled = taken == null, row = 10.dp, role = Role.RadioButton, onClick = onChoose)
+            .fillMaxWidth().heightIn(min = 58.dp).padding(vertical = 6.dp),
+        Arrangement.spacedBy(13.dp), Alignment.CenterVertically,
     ) {
-        picture()
-        Text(text, style = Type.strong)
+        Box(Modifier.alpha(if (taken == null) 1f else 0.5f)) { picture() }
+        Column(Modifier.weight(1f)) {
+            Text(text, color = if (taken == null) colors.ink else colors.quiet, style = Type.strong)
+            if (taken != null) Quiet(taken, Type.small)
+        }
+        val (width, color) = if (chosen) 6.dp to colors.action else 1.5.dp to colors.frame
+        if (taken == null) Box(Modifier.size(20.dp).border(width, color, CircleShape))
     }
 }
 

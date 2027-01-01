@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -22,15 +23,19 @@ internal fun AddAccount(model: WalletModel, page: Page) = PageFrame(page, page.s
     BackLink("Back", model::back)
     Title(page.screen.title)
 }) {
-    val accounts = model.accounts.orEmpty()
+    // Once the account is saved, the page stays as it is until it is gone.
+    val accounts = remember { arrayOf(emptyList<Account>()) }
+    if (page === model.page) accounts[0] = model.accounts.orEmpty()
     val address = page[ADDRESS]
     val seen = remember(address) { inspect(address) }
-    // Nobody has to know the network first. We only ask when an address fits several.
-    val network = seen.networks.singleOrNull() ?: seen.networks.firstOrNull { it.id == page[NETWORK] }
-    val twin = network?.let { twin(it, address.compact(), accounts) }
+    val twins = remember(address, accounts[0]) { seen.networks.mapNotNull { twin(it, address.compact(), accounts[0]) } }
+    val free = seen.networks - twins.map { it.network }.toSet()
+    // Nobody has to know the network first. We only ask when an address fits several, even if it is already saved on all but one.
+    val several = seen.networks.size > 1
+    val network = if (several) free.firstOrNull { it.id == page[NETWORK] } else free.singleOrNull()
     val problem = when {
         address.isBlank() -> "Enter a public address.".takeIf { page.tried(ADDRESS) }
-        twin != null -> alreadyAdded(twin)
+        twins.isNotEmpty() && free.isEmpty() -> alreadyAdded(twins)
         !page.tried(ADDRESS) || seen.networks.isNotEmpty() -> null
         '.' in address && NativeWallet.normalizeAddress(Network.NEAR.id, address).isNotEmpty() -> "NEAR names need to end in .near or .tg."
         else -> "Check the address. It may be mistyped or cut off."
@@ -41,7 +46,7 @@ internal fun AddAccount(model: WalletModel, page: Page) = PageFrame(page, page.s
             placeholder = "Paste an address", onChange = { page.setTried(NETWORK, false) },
         )
     }
-    if (seen.networks.size == 1) {
+    if (!several && seen.networks.isNotEmpty()) {
         Row(
             Modifier.padding(top = 12.dp).semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
             Arrangement.spacedBy(10.dp), Alignment.CenterVertically,
@@ -49,10 +54,13 @@ internal fun AddAccount(model: WalletModel, page: Page) = PageFrame(page, page.s
             Planet(seen.networks[0], 32.dp)
             Text(seen.networks[0].title)
         }
-    } else if (seen.networks.size > 1) {
+    } else if (free.isNotEmpty()) {
         Heading("Which network?", Modifier.padding(top = 14.dp))
-        ButtonLine(Modifier.padding(top = 8.dp), gap = 10.dp, even = true) {
-            for (option in seen.networks) Option(option.title, option == network, { Planet(option, 32.dp) }) { page[NETWORK] = option.id }
+        Column(Modifier.padding(top = 4.dp).selectableGroup()) {
+            for ((index, option) in seen.networks.withIndex()) {
+                val taken = if (option in free) null else "Already added"
+                Option(option.title, option == network, taken, index == 0, { Planet(option, 32.dp) }) { page[NETWORK] = option.id }
+            }
         }
         if (network == null && page.tried(NETWORK)) Note("Choose a network to continue.", warn = true)
     }
@@ -64,9 +72,15 @@ internal fun AddAccount(model: WalletModel, page: Page) = PageFrame(page, page.s
             page.setTried(ADDRESS)
             page.setTried(NETWORK)
             val checked = network?.let { NativeWallet.normalizeAddress(it.id, address.compact()) }.orEmpty()
-            if (seen.networks.isEmpty()) page.focus(ADDRESS)
-            if (network != null && checked.isNotEmpty() && twin == null) model.add(network, checked, page.typedName)
+            if (free.isEmpty()) page.focus(ADDRESS)
+            if (network != null && checked.isNotEmpty()) model.add(network, checked, page.typedName)
         },
         Modifier.padding(top = 14.dp), enabled = !model.saving,
     )
+}
+
+/** The same address on other networks is another account, so all of its networks have to be taken. */
+private fun alreadyAdded(twins: List<Account>): String {
+    val names = twins.map { it.network.title }
+    return if (names.size == 1) alreadyAdded(twins[0]) else "You already added this address on ${names.dropLast(1).joinToString()} and ${names.last()}."
 }

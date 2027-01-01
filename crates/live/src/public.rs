@@ -19,7 +19,9 @@ pub(crate) async fn read(
         .ok_or(Error::InvalidInput)?;
     let url = format!("https://{}", chain.provider());
     match chain {
-        Chain::Ethereum | Chain::Base => read_evm(chain, &address, &url, request).await,
+        Chain::Ethereum | Chain::Base | Chain::Arbitrum | Chain::Optimism | Chain::Polygon => {
+            read_evm(chain, &address, &url, request).await
+        }
         Chain::Bitcoin => read_bitcoin(&address, &url, request).await,
         Chain::Solana => read_solana(&address, &url, request).await,
         Chain::Near => read_near(&address, &url, request).await,
@@ -107,7 +109,7 @@ async fn read_evm(
     Ok((
         format!("Block {block}"),
         vec![
-            balance("ETH", &native.to_string(), 18),
+            balance(chain.native(), &native.to_string(), 18),
             balance("USDC", &token.to_string(), 6),
         ],
     ))

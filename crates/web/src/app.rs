@@ -136,12 +136,9 @@ impl AddForm {
         inspect(&self.address)
     }
 
-    /// The network, once it is certain.
-    pub fn chain(&self) -> Option<Chain> {
-        match self.found().chains.as_slice() {
-            [chain] => Some(*chain),
-            chains => self.picked.filter(|chain| chains.contains(chain)),
-        }
+    /// The address as it is saved for this network.
+    fn saved_as(&self, chain: Chain) -> Option<String> {
+        normalize(chain, &compact(chain, &self.address))
     }
 }
 
@@ -553,15 +550,37 @@ impl<D: Disk> App<D> {
         }
     }
 
+    /// The networks the address in the form belongs to, and whether it is saved on each already.
+    pub fn options(&self) -> Vec<(Chain, bool)> {
+        let holder = |chain| self.vault.store.holder(chain, &self.add.saved_as(chain)?);
+        let chains = self.add.found().chains.into_iter();
+        chains
+            .map(|chain| (chain, holder(chain).is_some()))
+            .collect()
+    }
+
+    /// The network of the new account, once it is certain.
+    pub fn chosen(&self) -> Option<Chain> {
+        match self.options().as_slice() {
+            // No choice here. If the address is saved already, adding it names the account.
+            [(chain, _)] => Some(*chain),
+            several => {
+                let free = |chain: &Chain| several.contains(&(*chain, false));
+                self.add.picked.filter(free)
+            }
+        }
+    }
+
     fn submit_add(&mut self) -> Vec<Effect> {
+        let chain = self.chosen();
+        let taken = chain.is_none() && self.options().iter().all(|(_, saved)| *saved);
         let form = &mut self.add;
         form.tried = true;
         form.error.clear();
-        let chain = form.chain();
         let wrong = if form.address.trim().is_empty() {
             form.error = "Enter a public address.".into();
             "address"
-        } else if form.found().chains.is_empty() || chain == Some(Chain::Monero) {
+        } else if taken || chain == Some(Chain::Monero) {
             // The text under the field already says what is wrong.
             "address"
         } else if chain.is_none() {
@@ -578,7 +597,7 @@ impl<D: Disk> App<D> {
         let added = self.vault.commit(Change::Add {
             name: form.name.clone(),
             chain,
-            address: normalize(chain, &compact(chain, &form.address)),
+            address: form.saved_as(chain),
             reading: None,
         });
         match added {
@@ -916,9 +935,9 @@ fn fits(store: &Store, job: &Job) -> bool {
     account.is_some_and(|account| account.address.as_ref() == Some(&job.address))
 }
 
-/// The first control with this `data-f`.
+/// The first control with this `data-f` that can be used.
 fn focus(field: &str) -> Effect {
-    Effect::Focus(format!("[data-f={field}]"))
+    Effect::Focus(format!("[data-f={field}]:enabled"))
 }
 
 fn focus_row(id: u32) -> Effect {

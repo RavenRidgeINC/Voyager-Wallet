@@ -154,6 +154,18 @@ fn after<'a>(html: &'a str, start: &str) -> &'a str {
 }
 
 #[test]
+fn pol_is_in_the_coin_list_under_its_own_name() {
+    let mut app = with(&[("Main", Chain::Polygon, EVM)]);
+    let read = reading(Chain::Polygon, 1_699_999_000, &["82.5", "0"]);
+    let change = balance(1, Some(EVM.into()), read);
+    app.vault.commit(change).unwrap();
+    app.act("list", "coins");
+    let (page, name) = (app.page(), "<b>POL</b><small>1 account</small>");
+    assert!(after(&page, r#"data-key="POL""#).contains(name));
+    assert!(after(&page, name).contains("82.5 POL"));
+}
+
+#[test]
 fn everything_is_well_formed_and_every_control_does_something() {
     let mut app = example("Main");
     let mut html = everything(&mut app);

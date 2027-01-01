@@ -66,6 +66,12 @@ fn network_fee(chain: Chain, symbol: &str) -> Option<(&'static str, usize, u128)
         (Chain::Solana, "SOL") => ("SOL", 9, 5_000),
         (Chain::Near, "NEAR") => ("NEAR", 24, 100_000_000_000_000_000_000),
         (Chain::Monero, "XMR") => ("XMR", 12, 30_000_000),
+        (Chain::Arbitrum, "ETH") => ("ETH", 18, 10_000_000_000_000),
+        (Chain::Arbitrum, "USDC") => ("ETH", 18, 30_000_000_000_000),
+        (Chain::Optimism, "ETH") => ("ETH", 18, 10_000_000_000_000),
+        (Chain::Optimism, "USDC") => ("ETH", 18, 20_000_000_000_000),
+        (Chain::Polygon, "POL") => ("POL", 18, 4_000_000_000_000_000),
+        (Chain::Polygon, "USDC") => ("POL", 18, 10_000_000_000_000_000),
         _ => return None,
     })
 }

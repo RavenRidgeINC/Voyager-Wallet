@@ -21,8 +21,10 @@ public final class NativeWallet {
     private native float[] planet(String chain, float radius, float spin, float known,
             boolean dark, int hand);
 
-    private static final String[] CHAINS =
+    private static final String[] SAMPLES =
         {"ethereum", "base", "bitcoin", "solana", "near", "monero"};
+    private static final String[] CHAINS = {"ethereum", "base", "arbitrum", "optimism", "polygon",
+        "bitcoin", "solana", "near", "monero"};
     private static final String EVM = "0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed";
     // Missing, empty, wrong case, oversized, outside the basic plane, and half of a surrogate pair.
     private static final String[] BAD =
@@ -57,8 +59,8 @@ public final class NativeWallet {
 
     private void addresses() {
         String found = inspectAddress("  " + EVM + "\n");
-        check(found.contains("[\"ethereum\",\"base\"]") && found.contains("\"problem\":null"),
-              "EVM address");
+        check(found.contains("[\"ethereum\",\"base\",\"arbitrum\",\"optimism\",\"polygon\"]")
+              && found.contains("\"problem\":null"), "EVM address");
         check(inspectAddress(EVM.replace("5aA", "5aa")).contains("\"checksum\""), "EVM checksum");
         check(inspectAddress("a b c d e f g h i j k l").contains("\"secret\":true"), "Phrase check");
         same(normalizeAddress("base", " " + EVM + " "), EVM, "Trimmed address");
@@ -71,10 +73,9 @@ public final class NativeWallet {
 
     private void sampleWallet() {
         String accounts = sampleAccounts();
-        for (String chain : CHAINS) {
+        for (String chain : SAMPLES)
             check(accounts.contains("\"chain\":\"" + chain + "\""), "Sample account on " + chain);
-            check(!demo(chain).isEmpty(), "Sample balance on " + chain);
-        }
+        for (String chain : CHAINS) check(!demo(chain).isEmpty(), "Sample balance on " + chain);
         check(review("ethereum", "main", EVM, "USDC", "10.25").contains("1.24374"), "Fee reserve");
         same(review("base", "main", EVM, "ETH", "0.00001"), "", "Wrong sender");
         String result = preview("ethereum", "USDC", "10.25");

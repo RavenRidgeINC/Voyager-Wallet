@@ -5,6 +5,13 @@ use voyager_core::Balance;
 use voyager_formats::write_snapshot;
 
 const NOW: u64 = 1_700_000_000;
+const EVM_NETWORKS: [Chain; 5] = [
+    Chain::Ethereum,
+    Chain::Base,
+    Chain::Arbitrum,
+    Chain::Optimism,
+    Chain::Polygon,
+];
 const PHRASE: &str =
     "abandon ability able about above absent absorb abstract absurd abuse access accident";
 /// Its first 43 letters without spaces are a Solana address.
@@ -155,7 +162,7 @@ fn an_address_names_its_network() {
     ] {
         let mut app = with(&[]);
         paste(&mut app, &format!(" {address}\n"));
-        assert_eq!(app.add.chain(), Some(chain));
+        assert_eq!(app.chosen(), Some(chain));
         assert!(hint(&app, "address").contains(chain.name()));
         let effects = send(&mut app, "add");
         // Adding asks nobody. The new account waits in the list.
@@ -181,29 +188,69 @@ fn an_address_names_its_network() {
 }
 
 #[test]
-fn an_address_for_two_networks_needs_a_choice() {
+fn one_address_on_five_networks_is_five_accounts() {
     let mut app = with(&[]);
-    paste(&mut app, EVM);
-    assert_eq!(app.add.chain(), None);
-    let effects = app.submit("add");
-    assert_eq!(effects, [Effect::Hints, focus("chain")]);
-    assert!(hint(&app, "error").contains("Choose a network"));
-    // A network that the address doesn't fit is no choice.
-    app.change("chain", "bitcoin", false);
-    assert_eq!(app.add.chain(), None);
-    app.change("chain", "base", false);
-    send(&mut app, "add");
-    assert_eq!(app.account(1).unwrap().chain, Chain::Base);
-
-    paste(&mut app, &EVM.to_lowercase());
-    app.change("chain", "base", false);
-    app.submit("add");
-    assert!(hint(&app, "error").contains("already added this account as Base"));
-    app.change("chain", "ethereum", false);
-    assert!(hint(&app, "error").is_empty());
-    send(&mut app, "add");
+    for (id, chain) in (1..).zip(EVM_NETWORKS) {
+        paste(&mut app, EVM);
+        // Even the last one left is a choice.
+        assert_eq!(app.chosen(), None);
+        assert_eq!(app.submit("add"), [Effect::Hints, focus("chain")]);
+        assert!(hint(&app, "error").contains("Choose a network"));
+        // A network that the address doesn't fit is none.
+        app.change("chain", "bitcoin", false);
+        assert_eq!(app.chosen(), None);
+        app.change("chain", chain.id(), false);
+        assert!(hint(&app, "error").is_empty());
+        send(&mut app, "add");
+        let account = app.account(id).unwrap();
+        assert_eq!(
+            (account.name.as_str(), account.chain),
+            (chain.name(), chain)
+        );
+        assert_eq!(account.address.as_deref(), Some(EVM));
+    }
     // The newest one is on top.
-    assert_eq!(names(&app), ["Ethereum", "Base"]);
+    let added = ["Polygon", "Optimism", "Arbitrum", "Base", "Ethereum"];
+    assert_eq!(names(&app), added);
+}
+
+#[test]
+fn a_network_that_has_the_address_already_is_no_choice() {
+    let mut app = with(&[("Main", Chain::Base, EVM)]);
+    for address in [EVM, &EVM.to_lowercase()] {
+        paste(&mut app, address);
+        app.change("chain", "base", false);
+        assert_eq!(app.chosen(), None);
+        let list = hint(&app, "address");
+        let options: Vec<_> = list.split("<label>").skip(1).collect();
+        assert_eq!(options.len(), EVM_NETWORKS.len());
+        for (option, chain) in options.into_iter().zip(EVM_NETWORKS) {
+            assert!(option.contains(&format!(r#"value="{}""#, chain.id())));
+            let words = ["Already added", " disabled"].map(|word| option.contains(word));
+            assert_eq!(words, [chain == Chain::Base; 2], "{chain:?}");
+            assert!(!option.contains(" checked"));
+        }
+        assert_eq!(app.submit("add"), [Effect::Hints, focus("chain")]);
+    }
+    // Another tab adds the one that is chosen here.
+    app.change("chain", "polygon", false);
+    assert_eq!(app.chosen(), Some(Chain::Polygon));
+    for chain in EVM_NETWORKS.into_iter().rev() {
+        let _ = app.vault.commit(add("Other", chain, EVM));
+        assert_eq!(app.chosen(), None);
+    }
+    // None is left.
+    let said = "You already added this address on Ethereum, Base, Arbitrum, Optimism and Polygon.";
+    assert_eq!(hint(&app, "address"), crate::text::wrong(said));
+    assert_eq!(app.submit("add"), [Effect::Hints, focus("address")]);
+    assert!(hint(&app, "error").is_empty());
+    assert_eq!(app.accounts().len(), EVM_NETWORKS.len());
+    // An address with one network has no list. Its account is named instead.
+    for error in ["", "You already added this account as Bitcoin."] {
+        paste(&mut app, BTC);
+        send(&mut app, "add");
+        assert_eq!(hint(&app, "error"), crate::text::wrong(error));
+    }
 }
 
 #[test]
@@ -346,7 +393,7 @@ fn spaces_stay_in_the_field_and_are_left_out_of_the_address() {
             (app.add.address.as_str(), &app.add.tried),
             (&spaced[..], &pasted)
         );
-        assert_eq!(app.add.chain(), Some(Chain::Bitcoin));
+        assert_eq!(app.chosen(), Some(Chain::Bitcoin));
         send(&mut app, "add");
         assert_eq!(app.account(1).unwrap().address.as_deref(), Some(BTC));
         // The same for one in many small groups.
@@ -965,7 +1012,7 @@ fn two_words_never_become_one_address() {
     for pasted in [true, false] {
         app.input("address", "pay alice.near", pasted);
         assert_eq!(
-            (app.add.chain(), &app.add.address[..]),
+            (app.chosen(), &app.add.address[..]),
             (None, "pay alice.near")
         );
         app.visit(Route::Send);
@@ -977,7 +1024,7 @@ fn two_words_never_become_one_address() {
         app.input("to", " alice.near ", pasted);
         assert_eq!(app.send.review().unwrap().to, "alice.near");
         app.input("address", " alice.near ", pasted);
-        assert_eq!(app.add.chain(), Some(Chain::Near));
+        assert_eq!(app.chosen(), Some(Chain::Near));
         app.act("from", "1");
         app.act("max", "");
         app.input("to", &format!("{} {}", &EVM[..20], &EVM[20..]), pasted);

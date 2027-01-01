@@ -1,4 +1,5 @@
 //! What lies above a page: choices, questions, addresses and files. A sheet on phones, a dialog or menu on wide screens.
+use std::collections::BTreeMap;
 use voyager_core::{Balance, Chain};
 use voyager_drawing::qr;
 
@@ -48,6 +49,12 @@ fn names<'a>(all: impl Iterator<Item = &'a Identity>) -> String {
 /// A question with the button that goes ahead and one that doesn't.
 fn ask(text: &str, go: String) -> String {
     format!("{text}{go}{}", button("close", "", "btn alt", "Cancel"))
+}
+
+/// Who runs a service. `ethereum-rpc.publicnode.com` and `polygon-bor-rpc.publicnode.com` are one.
+fn owner(service: &str) -> &str {
+    let dot = service.rmatch_indices('.').nth(1);
+    dot.map_or(service, |(at, _)| &service[at + 1..])
 }
 
 /// Below a heading that names an account: which one it is.
@@ -279,16 +286,25 @@ impl<D: Disk> App<D> {
             return None;
         }
         let known = identities(&self.vault.store.accounts);
-        let (mut services, mut linked) = (String::new(), "");
+        let (mut services, mut owners) = (String::new(), BTreeMap::new());
         for chain in Chain::ALL {
             let asked = self.checkable().filter(|account| account.chain == chain);
             let asked: Vec<_> = asked.map(|account| &known[&account.id]).collect();
-            if asked.len() > 1 {
-                linked = " A service that is asked about several accounts can tell that they belong together.";
-            }
             if !asked.is_empty() {
+                let counts: &mut Vec<_> = owners.entry(owner(chain.provider())).or_default();
+                counts.push(asked.len());
                 services += &line(chain.provider(), &names(asked.into_iter()));
             }
+        }
+        let mut linked = String::new();
+        if owners
+            .values()
+            .any(|counts| counts.iter().sum::<usize>() > 1)
+        {
+            linked += " A service that is asked about several accounts can tell that they belong together.";
+        }
+        for (owner, _) in owners.iter().filter(|(_, counts)| counts.len() > 1) {
+            linked += &format!(" All names ending in {owner} belong to one service.");
         }
         let accounts = self.vault.store.accounts.iter();
         let left = accounts.filter(|account| !account.checkable());

@@ -6,13 +6,21 @@ import android.content.ContentProvider
 import android.content.ContentValues
 import android.content.Intent
 import android.net.Uri
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.isFocused
+import androidx.compose.ui.test.isNotEnabled
+import androidx.compose.ui.test.isSelected
+import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.performClick
 import org.json.JSONArray
@@ -44,6 +52,8 @@ class WalletAppTest {
     private val file get() = File(RuntimeEnvironment.getApplication().noBackupFilesDir, "accounts.json")
     private val ones = "0x" + "1".repeat(40)
     private val twos = "0x" + "2".repeat(40)
+    private val evm = listOf("Ethereum", "Base", "Arbitrum", "Optimism", "Polygon")
+    private val choice = SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.RadioButton)
 
     private fun balance(network: String, at: Long, vararg amounts: Pair<String, String>) = JSONObject()
         .put("version", 1).put("chain", network).put("observed_at", at)
@@ -108,6 +118,13 @@ class WalletAppTest {
         val control = hasClickAction() and (hasText(name) or hasContentDescription(name))
         see(control)
         screen.onNode(control).performClick()
+    }
+
+    /** Opens the page for a new account and fills in an address. */
+    private fun enter(address: String) {
+        tap("Add account")
+        see("Public address")
+        screen.onAllNodes(hasSetTextAction())[0].performTextInput(address)
     }
 
     /** Answers the system's file picker. */
@@ -190,6 +207,73 @@ class WalletAppTest {
         tap("USD Coin")
         see("Open Main, Ethereum, 0x1111…1111")
         screen.onAllNodes(hasContentDescription("Open Main", substring = true)).assertCountEquals(1)
+    }
+
+    @Test
+    fun `one address is an account of its own on each of five networks`() {
+        launch()
+        for (network in evm) {
+            enter(ones)
+            see("Which network?")
+            screen.onAllNodes(choice).assertCountEquals(5)
+            tap(network)
+            tap("Add account")
+            see("Open $network, $network, 0x1111…1111")
+        }
+        assertEquals(evm.reversed().map { it.lowercase() to ones }, saved().map { it.getString("network") to it.getString("address") })
+        for (network in evm) {
+            tap("Open $network, $network, 0x1111…1111")
+            tap("Receive")
+            see("Receive on $network")
+            see("Only send ${if (network == "Polygon") "POL" else "ETH"} or USDC on $network to this address. Anything else could be lost.")
+            tap("Close")
+            tap("Back")
+        }
+    }
+
+    @Test
+    fun `an address cannot be added twice on one network`() {
+        launch(*(evm - "Arbitrum").mapIndexed { index, it -> account("a$index", it.lowercase(), ones) }.toTypedArray())
+        enter(ones)
+        see("Which network?")
+        val added = choice and hasText("Already added") and isNotEnabled()
+        screen.onAllNodes(added).assertCountEquals(4)
+        screen.onNode(added and hasText("Polygon")).performClick()
+        // Nothing is chosen for somebody, even if only one network is left.
+        tap("Add account")
+        see("Choose a network to continue.")
+        screen.onAllNodes(choice and isSelected()).assertCountEquals(0)
+        tap("Arbitrum")
+        see(choice and isSelected() and hasText("Arbitrum"))
+        tap("Add account")
+        see("Open Arbitrum, Arbitrum, 0x1111…1111")
+        enter(ones)
+        see("You already added this address on Ethereum, Base, Arbitrum, Optimism and Polygon.")
+        screen.onAllNodes(choice).assertCountEquals(0)
+        tap("Add account")
+        screen.waitForIdle()
+        assertEquals(5, saved().size)
+    }
+
+    @Test
+    fun `the Tab key leaves the address field`() {
+        launch()
+        enter(ones)
+        val address = hasSetTextAction() and hasText(ones)
+        see(address and isFocused())
+        screen.onNode(address).performKeyInput { pressKey(Key.Tab) }
+        see(address and isFocused().not())
+    }
+
+    @Test
+    fun `POL adds up exactly`() {
+        launch(
+            account("a1", "polygon", ones, balance("polygon", 1_700_000_000, "POL" to "9007199254740993.000000000000000001", "USDC" to "0")),
+            account("a2", "polygon", twos, balance("polygon", 1_700_000_000, "POL" to "0.000000000000000002", "USDC" to "0")),
+            account("a3", "base", ones, balance("base", 1_700_000_000, "ETH" to "5", "USDC" to "0")),
+        )
+        tap("Coins")
+        see(hasText("POL") and hasText("2 accounts") and hasText("9,007,199,254,740,993.000000000000000003 POL"))
     }
 }
 

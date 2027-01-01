@@ -20,13 +20,10 @@ pub(super) struct FeeSimulator {
 
 impl FeeSimulator {
     fn symbol(&self, chain: Chain) -> &'static str {
-        match chain {
-            Chain::Ethereum | Chain::Base if self.use_usdc => "USDC",
-            Chain::Ethereum | Chain::Base => "ETH",
-            Chain::Bitcoin => "BTC",
-            Chain::Solana => "SOL",
-            Chain::Near => "NEAR",
-            Chain::Monero => "XMR",
+        if self.use_usdc && chain.evm().is_some() {
+            "USDC"
+        } else {
+            chain.native()
         }
     }
 }
@@ -70,7 +67,10 @@ impl Portfolio {
         if !self.simulator.recipient.text.is_empty() {
             self.simulator.report = Some(
                 voyager_review::sample(self.selected)
-                    .ok_or_else(|| "No sample account.".to_owned())
+                    .ok_or_else(|| {
+                        "No sample account on this network, so there is nothing to review."
+                            .to_owned()
+                    })
                     .and_then(|from| {
                         voyager_review::review(
                             self.selected,
@@ -99,7 +99,7 @@ impl Portfolio {
                 .child("Show amounts to use the offline simulator.");
         }
         let simulator = &self.simulator;
-        let evm = matches!(self.selected, Chain::Ethereum | Chain::Base);
+        let evm = self.selected.evm().is_some();
         div()
             .rounded_xl()
             .p_4()
@@ -147,7 +147,7 @@ impl Portfolio {
                         .gap_2()
                         .child(button(
                             "simulate-eth",
-                            "ETH",
+                            self.selected.native(),
                             true,
                             !simulator.use_usdc,
                             cx,

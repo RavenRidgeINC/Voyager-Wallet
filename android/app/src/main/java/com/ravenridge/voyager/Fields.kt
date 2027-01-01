@@ -15,11 +15,19 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isShiftPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.InterceptPlatformTextInput
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.PlatformTextInputMethodRequest
 import androidx.compose.ui.semantics.error
 import androidx.compose.ui.semantics.semantics
@@ -153,6 +161,7 @@ private fun TextField(
     val colors = LocalPalette.current
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
+    val focus = LocalFocusManager.current
     // Addresses and amounts are nobody's vocabulary. The keyboard must not learn, suggest or correct them.
     InterceptPlatformTextInput(
         interceptor = { request, next ->
@@ -163,7 +172,10 @@ private fun TextField(
         BasicTextField(
             value = value,
             onValueChange = onValue,
-            modifier = modifier.semantics { if (problem != null) error(problem) },
+            // In a field of several lines, the Tab key would type a tab and never leave it.
+            modifier = modifier.semantics { if (problem != null) error(problem) }.onPreviewKeyEvent {
+                it.key == Key.Tab && it.type == KeyEventType.KeyDown && focus.moveFocus(if (it.isShiftPressed) FocusDirection.Previous else FocusDirection.Next)
+            },
             textStyle = Type.input.copy(color = colors.ink),
             interactionSource = interaction,
             cursorBrush = SolidColor(colors.action),

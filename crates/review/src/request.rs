@@ -116,7 +116,7 @@ pub fn inspect_request(chain: Chain, account: &str, bytes: &[u8]) -> Result<Revi
                     return Err(INVALID.into());
                 }
                 let amount = decimal(u128::from_str_radix(raw, 16).map_err(|_| INVALID)?, 18);
-                return review(chain, account, &to, "ETH", &amount);
+                return review(chain, account, &to, chain.native(), &amount);
             }
             if normalize(chain, &to).is_none() || !to.eq_ignore_ascii_case(usdc) || value != "0x0" {
                 return Err(

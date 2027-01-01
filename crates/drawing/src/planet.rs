@@ -1,5 +1,5 @@
 //! Planets drawn as engraved globes, or as a pencil sketch while a balance is unknown.
-use std::f32::consts::{PI, TAU};
+use std::f32::consts::{FRAC_PI_2, PI, TAU};
 use voyager_core::Chain;
 
 /// A filled area when `width` is zero, otherwise a stroked line with flat ends.
@@ -40,6 +40,9 @@ fn world(chain: Chain) -> World {
         Chain::Solana => (0.4, 0.72),
         Chain::Near => (0.28, 0.14),
         Chain::Monero => (0.32, -0.9),
+        Chain::Arbitrum => (0.16, 0.8),
+        Chain::Optimism => (0.34, -0.4),
+        Chain::Polygon => (0.52, 1.42),
     };
     World { tilt, roll }
 }
@@ -87,6 +90,9 @@ fn surface(chain: Chain, l: f32, p: f32) -> f32 {
                 (spot < edge).then_some(if spot > edge * 0.55 { 1.0 } else { 0.0 })
             })
             .unwrap_or(0.55),
+        Chain::Arbitrum => wave(6.0 * l + 2.0 * p + FRAC_PI_2),
+        Chain::Optimism => wave(7.0 * p + 3.0 * l.sin()),
+        Chain::Polygon => 0.5 + 0.5 * (5.0 * l).cos() * (6.0 * p).cos(),
     }
 }
 

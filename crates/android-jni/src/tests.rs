@@ -134,7 +134,7 @@ fn addresses_cross_as_network_names_and_codes() {
     for (text, expected) in [
         (
             evm,
-            json!({"secret":false,"chains":["ethereum","base"],"problem":null}),
+            json!({"secret":false,"chains":["ethereum","base","arbitrum","optimism","polygon"],"problem":null}),
         ),
         (
             &evm.replace("5aA", "5aa"),
@@ -149,6 +149,7 @@ fn addresses_cross_as_network_names_and_codes() {
         assert_eq!(parsed(&inspect_address(text)), expected);
     }
     assert_eq!(normalize_address("base", evm).as_deref(), Some(evm));
+    assert_eq!(normalize_address("polygon", evm).as_deref(), Some(evm));
     assert_eq!(normalize_address("solana", evm), None);
     assert_eq!(normalize_address("Base", evm), None);
 

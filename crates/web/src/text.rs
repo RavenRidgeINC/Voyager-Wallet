@@ -171,7 +171,8 @@ pub fn dollars(cents: u128, hidden: bool) -> String {
 /// The coins Voyager reads on a network, the one that pays the fees first.
 pub fn symbols(chain: Chain) -> &'static [&'static str] {
     match chain {
-        Chain::Ethereum | Chain::Base => &["ETH", "USDC"],
+        Chain::Ethereum | Chain::Base | Chain::Arbitrum | Chain::Optimism => &["ETH", "USDC"],
+        Chain::Polygon => &["POL", "USDC"],
         Chain::Bitcoin => &["BTC"],
         Chain::Solana => &["SOL"],
         Chain::Near => &["NEAR"],
@@ -299,7 +300,7 @@ mod tests {
                 "0x0000001234",
                 "<span>0x0000</span><span><mark>f</mark><mark>a</mark>1234</span>",
             ),
-            // Capital letters are a checksum on Ethereum and Base, and another address elsewhere.
+            // Capital letters are a checksum on EVM networks, and another address elsewhere.
             ("0xAB", "0xab", "<span>0xAB</span>"),
             ("1AB", "1ab", "<span>1<mark>A</mark><mark>B</mark></span>"),
             ("12", "1", "<span>1<mark>2</mark></span>"),

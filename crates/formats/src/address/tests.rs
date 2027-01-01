@@ -1,6 +1,12 @@
 use super::*;
 
-const EVM: [Chain; 2] = [Chain::Ethereum, Chain::Base];
+const EVM: [Chain; 5] = [
+    Chain::Ethereum,
+    Chain::Base,
+    Chain::Arbitrum,
+    Chain::Optimism,
+    Chain::Polygon,
+];
 /// The examples in EIP-55, then a well-known burn address.
 const EIP55: [&str; 9] = [
     "0x52908400098527886E0F7030069857D2E4169EE7",
@@ -109,7 +115,9 @@ fn evm_letter_case_must_be_uniform_or_carry_the_checksum() {
             format!("0x{}", address[2..].to_ascii_uppercase()),
         ] {
             assert_eq!(inspect(&uniform), fits(&EVM));
-            assert_eq!(normalize(Chain::Base, &uniform), Some(uniform.clone()));
+            for chain in EVM {
+                assert_eq!(normalize(chain, &uniform), Some(uniform.clone()));
+            }
         }
     }
     let wrong = fails(Problem::Checksum(Chain::Ethereum));

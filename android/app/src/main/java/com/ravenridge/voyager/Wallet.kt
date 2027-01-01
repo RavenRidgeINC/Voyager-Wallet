@@ -16,6 +16,9 @@ internal enum class Network(val id: String, val title: String, val coins: List<S
     SOLANA("solana", "Solana", listOf("SOL")),
     NEAR("near", "NEAR", listOf("NEAR")),
     MONERO("monero", "Monero", listOf("XMR")),
+    ARBITRUM("arbitrum", "Arbitrum", listOf("ETH", "USDC")),
+    OPTIMISM("optimism", "Optimism", listOf("ETH", "USDC")),
+    POLYGON("polygon", "Polygon", listOf("POL", "USDC")),
     ;
 
     companion object {
@@ -197,7 +200,7 @@ internal class CoinTotal(val total: Balance, val holdings: List<Holding>)
 internal class Overview(val coins: List<CoinTotal>, val included: Int, val oldest: Long?)
 
 /** The order on the page. "XMR unlocked" is already part of the total. */
-private val coinOrder = listOf("ETH", "USDC", "BTC", "SOL", "NEAR", "NEAR locked", "XMR total")
+private val coinOrder = listOf("ETH", "USDC", "BTC", "SOL", "NEAR", "NEAR locked", "XMR total", "POL")
 
 /** The web app has the same rule in crates/web/src/holdings.rs. */
 internal fun overview(accounts: List<Account>): Overview {

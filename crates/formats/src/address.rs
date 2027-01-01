@@ -14,7 +14,7 @@ pub enum Problem {
 pub struct Inspection {
     /// Looks like a recovery phrase or private key. A guess that will miss some. Callers clear the field.
     pub secret: bool,
-    /// Networks this address belongs to. An EVM address fits Ethereum and Base.
+    /// Networks this address belongs to. An EVM address fits every EVM network.
     pub chains: Vec<Chain>,
     pub problem: Option<Problem>,
 }
@@ -82,7 +82,9 @@ pub fn normalize(chain: Chain, text: &str) -> Option<String> {
         return None;
     }
     let valid = match chain {
-        Chain::Ethereum | Chain::Base => evm_digits(address).is_some_and(evm_checksum),
+        Chain::Ethereum | Chain::Base | Chain::Arbitrum | Chain::Optimism | Chain::Polygon => {
+            evm_digits(address).is_some_and(evm_checksum)
+        }
         Chain::Bitcoin if has_bech32_prefix(address) => return segwit(address),
         Chain::Bitcoin => legacy_bitcoin(address),
         Chain::Solana => solana(address),
@@ -327,7 +329,7 @@ fn monero(address: &str) -> bool {
 fn comparable(chain: Chain, text: &str) -> String {
     let text = text.trim();
     match chain {
-        Chain::Ethereum | Chain::Base => text.to_ascii_lowercase(),
+        chain if chain.evm().is_some() => text.to_ascii_lowercase(),
         Chain::Bitcoin if has_bech32_prefix(text) => text.to_ascii_lowercase(),
         _ => text.to_owned(),
     }
