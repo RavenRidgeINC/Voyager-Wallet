@@ -1,5 +1,6 @@
 package com.ravenridge.voyager
 
+import org.json.JSONObject
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.padding
@@ -71,7 +72,7 @@ internal fun Send(model: WalletModel, page: Page, from: Account) = PageFrame(pag
             for (field in listOf(TO, AMOUNT, SURE)) page.setTried(field)
             if (to !is Recipient.Usable) page.focus(TO) else if (quote.isFailure) page.focus(AMOUNT)
             if (recipient != null && quote.isSuccess) {
-                model.open(Screen.REVIEW, ID to from.id, COIN to coin, AMOUNT to page[AMOUNT], TO to recipient.address)
+                model.open(Screen.REVIEW, ID to from.id, COIN to coin, AMOUNT to page[AMOUNT], TO to recipient.address, SURE to page[SURE])
             }
         },
         Modifier.padding(top = 14.dp), dimmed = recipient == null || quote.isFailure,
@@ -101,7 +102,7 @@ private fun To(page: Page, network: Network, to: Recipient) = Column(Modifier.pa
         val warn = LocalPalette.current.warn
         Column(Modifier.semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite }) {
             Text("This address looks like another one", style = Type.strong, color = warn)
-            Text("Someone may have copied the ends. Check the middle.", style = Type.note)
+            Text("Check the full address, including the middle and the last characters.", style = Type.note)
         }
         Quiet(to.whose, Type.note, Modifier.padding(top = 8.dp))
         Address(to.twin, unlike = to.address)
@@ -138,17 +139,32 @@ private fun AmountField(model: WalletModel, page: Page, coin: String, quote: Res
 @Composable
 internal fun Review(model: WalletModel, page: Page, from: Account) = PageFrame(page, page.screen.title, lead = { SendHead(model, page) }) {
     val coin = page[COIN]
-    val quote = remember(page) { runCatching { quote(from.network, coin, page[AMOUNT]) }.getOrNull() }
-    if (quote == null) {
-        Note("This amount no longer works. Go back and change it.", warn = true)
+    val destination = page[TO]
+    val amount = page[AMOUNT]
+    val checked = page[SURE]
+    // Recheck a restored page. The warning must belong to this exact recipient.
+    val report = remember(from, coin, destination, amount, checked) {
+        val payee = recipient(from, destination) as? Recipient.Usable
+        if (payee == null || (payee.twin != null && payee.address != checked)) null
+        else NativeWallet.review(from.network.id, from.id, payee.address, coin, amount)
+            .takeIf { it.isNotEmpty() }?.let { JSONObject(it) }
+    }
+    if (report == null) {
+        Note("Review blocked. Check the account, full address and amount.", warn = true)
         return@PageFrame
     }
     Entry("From") { Value("${from.name} · ${from.network.title}") }
-    Entry("Amount") { Value(shown(quote.amount, coin).text) }
-    Entry("Fee") { Value(shown(quote.fee, quote.feeCoin).text) }
-    Entry("Left") { Value(shown(quote.remaining, coin).text) }
+    Entry("Amount") { Value(shown(report.getString("amount"), coin).text) }
+    Entry("Sample fee") { Value(shown(report.getString("fee"), report.getString("fee_asset")).text) }
+    Heading("Balance changes")
+    val changes = report.getJSONArray("changes")
+    for (index in 0 until changes.length()) {
+        val change = changes.getJSONObject(index)
+        Text(change.getString("asset"), style = Type.strong)
+        Text("${change.getString("before")} → ${change.getString("after")}", style = Type.note)
+    }
     Heading("To", Modifier.padding(top = 14.dp))
-    Address(page[TO], Modifier.padding(top = 4.dp))
-    Note("Voyager can’t send yet. Nothing left the sample wallet.")
+    Address(report.getString("recipient"), Modifier.padding(top = 4.dp))
+    Note(report.getString("warning"))
     ActionButton("Done", { model.sent() }, Modifier.padding(top = 14.dp))
 }

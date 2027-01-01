@@ -4,7 +4,7 @@
 
 **Prototype for public review.** An audit is required before use with real funds. [Contributing](CONTRIBUTING.md) · [Private reporting](SECURITY.md)
 
-Voyager shows balances from several networks in one place, with read-only access. You add public addresses and see what they hold. A separate sample wallet uses synthetic balances. Voyager does not generate recovery phrases, import wallet private keys, sign transactions, or send funds.
+Voyager shows balances from several networks in one place, with read-only access. You add public addresses and see what they hold. A separate sample wallet uses synthetic balances. The apps cannot generate recovery phrases, import wallet private keys, sign transactions or send funds. An isolated [native BIP39 library](docs/entropy.md) is tested separately and excluded from every app.
 
 ![The web app with made-up accounts: the list of accounts in light, and an address as a QR code in dark](docs/images/web-wide.png)
 
@@ -51,6 +51,10 @@ The app starts offline. Choose a network, toggle **Hide amounts** or use the fee
 target/debug/voyager preview bitcoin BTC 0.08418499
 target/debug/voyager preview ethereum USDC 10,25
 ```
+
+### Offline native review
+
+Enter a recipient and amount in the desktop demo, or use **Review** in the Android sample wallet. Both use the same Rust checks. The CLI also accepts narrowly defined transfer, EVM and NEAR requests on stdin. [Examples, reference evidence and limitations](docs/native-review.md). This feature uses sample balances and fixed fees. It cannot authorize a transaction.
 
 ### Live balances
 

@@ -5,6 +5,8 @@ use crate::{Chain, demo};
 pub struct Preview {
     pub amount: String,
     pub remaining: String,
+    /// Native reserve after a token fee, or the unlocked amount left on Monero.
+    pub reserve: Option<String>,
     pub fee: String,
     pub fee_symbol: &'static str,
 }
@@ -101,6 +103,16 @@ pub fn preview(chain: Chain, symbol: &str, amount: &str) -> Result<Preview, Stri
     }
     Ok(Preview {
         amount: display(spend, decimals),
+        reserve: if token {
+            Some(display(available - fee, native_decimals))
+        } else if chain == Chain::Monero {
+            Some(display(
+                units(&positions[1].amount, native_decimals)? - spend - fee,
+                native_decimals,
+            ))
+        } else {
+            None
+        },
         remaining: display(if token { remaining } else { remaining - fee }, decimals),
         fee: display(fee, native_decimals),
         fee_symbol: native,
@@ -175,6 +187,7 @@ mod tests {
             Preview {
                 amount: "10.25".into(),
                 remaining: "1230.5".into(),
+                reserve: Some("1.24374".into()),
                 fee: "0.00126".into(),
                 fee_symbol: "ETH"
             }

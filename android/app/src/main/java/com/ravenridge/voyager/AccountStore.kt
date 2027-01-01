@@ -26,15 +26,14 @@ private val accountId = Regex("[0-9a-f-]{1,36}")
  * Accounts in a private file on this phone. The file is untrusted input: every address and balance goes back
  * through the Rust checks, and a file that fails them is never changed or replaced on its own.
  */
-internal class AccountStore(private val file: File) {
+internal class AccountStore(private val legacy: File, keys: AccountKeys) {
+    private val protection = AccountProtection(keys)
+    private val file = File(legacy.parentFile, "accounts.v2")
+
     fun read(): List<Account> {
         val saved = saved()
         val numbered = saved.numbered()
-        if (numbered != saved) try {
-            write(numbered)
-        } catch (_: WalletException) {
-            // Earlier versions saved no numbers. Until something is saved, each account gets the same one again.
-        }
+        if (numbered != saved || (legacy.exists() && !file.exists())) write(numbered)
         return numbered.accounts
     }
 
@@ -45,7 +44,17 @@ internal class AccountStore(private val file: File) {
     }
 
     private fun saved(): Saved = try {
-        if (file.exists()) parse(readText()) else Saved(emptyList(), 0)
+        when {
+            file.exists() -> {
+                // Never fall back to plaintext after an authentication error.
+                val data = readBounded(file, MAX_STORE_BYTES + protection.overhead)
+                val saved = parse(decode(protection.open(data)))
+                removeLegacy()
+                saved
+            }
+            legacy.exists() -> parse(decode(readBounded(legacy, MAX_STORE_BYTES)))
+            else -> Saved(emptyList(), 0)
+        }
     } catch (_: IOException) {
         throw unreadable()
     } catch (_: JSONException) {
@@ -61,25 +70,43 @@ internal class AccountStore(private val file: File) {
         if (runCatching { parse(text) }.getOrNull() != saved) throw WalletException("This account or balance isn’t valid.")
         val temporary = File(file.path + ".new")
         try {
+            val plain = text.toByteArray()
+            if (plain.size > MAX_STORE_BYTES) throw IOException("Account file too large")
+            val encrypted = protection.seal(plain)
+            if (!protection.open(encrypted).contentEquals(plain)) throw IOException("Account file verification failed")
             FileOutputStream(temporary).use { output ->
-                output.write(text.toByteArray())
+                output.write(encrypted)
                 output.channel.force(true)
             }
             Files.move(temporary.toPath(), file.toPath(), StandardCopyOption.ATOMIC_MOVE)
             syncFolder()
+            removeLegacy()
         } catch (_: IOException) {
             temporary.delete()
-            throw WalletException("Voyager couldn’t save this, so nothing was changed. Check the free space on your phone and try again.")
+            throw WalletException("Voyager couldn’t finish protecting your accounts. Reopen the app to check the saved state.")
         }
     }
 
-    fun forget() {
+    private fun removeLegacy() {
+        Files.deleteIfExists(File(legacy.path + ".new").toPath())
+        Files.deleteIfExists(legacy.toPath())
+    }
+
+    /** Returns whether the encryption key was also removed after deleting the account files. */
+    fun forget(): Boolean {
         try {
             Files.deleteIfExists(File(file.path + ".new").toPath())
+            removeLegacy()
             Files.deleteIfExists(file.toPath())
             syncFolder()
         } catch (_: IOException) {
-            throw WalletException("Voyager couldn’t delete your accounts. Try again, or clear the app’s storage in Android settings.")
+            throw WalletException("Voyager couldn’t finish deleting your accounts. Try again, or clear the app’s storage in Android settings.")
+        }
+        return try {
+            protection.forget()
+            true
+        } catch (_: IOException) {
+            false
         }
     }
 
@@ -90,10 +117,18 @@ internal class AccountStore(private val file: File) {
         // Not every file system can do that. The change itself has worked.
     }
 
-    private fun readText(): String {
-        if (file.length() > MAX_STORE_BYTES) throw IOException("Too large")
-        return Charsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(file.readBytes())).toString()
+    private fun readBounded(source: File, limit: Int): ByteArray {
+        FileChannel.open(source.toPath(), StandardOpenOption.READ).use { channel ->
+            val size = channel.size()
+            if (size > limit) throw IOException("Too large")
+            val buffer = ByteBuffer.allocate(size.toInt())
+            while (buffer.hasRemaining()) if (channel.read(buffer) <= 0) throw IOException("Incomplete file")
+            if (channel.size() != size) throw IOException("File changed")
+            return buffer.array()
+        }
     }
+
+    private fun decode(data: ByteArray) = Charsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(data)).toString()
 
     private fun unreadable() = WalletException("Voyager can’t read your saved accounts.")
 }
@@ -126,7 +161,11 @@ private fun parse(text: String): Saved {
     val numbers = accounts.map { it.number }.filter { it > 0 }
     require(numbers.distinct().size == numbers.size)
     val highest = numbers.maxOrNull() ?: 0
-    val last = if (document.has("last_number")) document.getNumber("last_number") else highest
+    val last = if (document.has("last_number")) {
+        document.get("last_number") as? Int ?: throw JSONException("Invalid account file")
+    } else {
+        highest
+    }
     require(last >= highest)
     return Saved(accounts, last)
 }
