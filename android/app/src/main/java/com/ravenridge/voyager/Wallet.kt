@@ -72,7 +72,7 @@ internal data class Account(
     val coins get() = snapshot?.balances.orEmpty().filter { it.part == null }
 }
 
-/** A message for the person using the app. Nothing was changed. */
+/** An operation error with a message safe to show in the app. */
 internal class WalletException(message: String) : Exception(message)
 
 internal const val MAX_ACCOUNTS = 100
