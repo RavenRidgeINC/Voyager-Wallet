@@ -1,4 +1,5 @@
 use super::*;
+use crate::activity::tests::load_examples;
 use crate::app::Effect;
 use crate::app::tests::{check, with};
 use crate::store::tests::{BASE, BTC, EVM, Memory, SOL, add, balance, reading};
@@ -6,7 +7,7 @@ use crate::store::{Change, Reading};
 
 const NASTY: &str = r#"<img src=x onerror='"'>"#;
 const FILE: &str = r#"{"version":1,"chain":"ethereum","observed_at":1600000000,"balances":[{"symbol":"ETH","amount":"44.125"},{"symbol":"USDC","amount":"77.5"}]}"#;
-const SHEETS: [&str; 13] = [
+const SHEETS: [&str; 14] = [
     "accounts",
     "networks",
     "receive",
@@ -17,12 +18,13 @@ const SHEETS: [&str; 13] = [
     "file/1",
     "rename",
     "remove",
+    "activity",
     "forget",
     "from",
     "coin",
 ];
 
-/// One account in every state, on every network that has its own words.
+/// One account in every state, on every network that has its own words. Savings has shown its transactions.
 pub(crate) fn example(first: &str) -> App<Memory> {
     let mut app = with(&[
         (first, Chain::Ethereum, EVM),
@@ -63,6 +65,8 @@ pub(crate) fn example(first: &str) -> App<Memory> {
             ..reading(Chain::Monero, 1_600_000_000, &["2.62", "2.57"])
         }),
     });
+    load_examples(&mut app, 3, true);
+    app.visit(Route::Home);
     app
 }
 
@@ -118,6 +122,11 @@ fn everything(app: &mut App<Memory>) -> Vec<String> {
             all.extend(app.hints().into_iter().map(|(_, html)| html));
         }
         app.act("close", "");
+        for number in 0..4 {
+            app.act("transaction", &format!("{number:064x}"));
+            all.extend(app.panel().map(|panel| panel.html));
+        }
+        app.act("close", "");
     }
     all
 }
@@ -154,8 +163,23 @@ fn after<'a>(html: &'a str, start: &str) -> &'a str {
 }
 
 #[test]
+fn pol_is_in_the_coin_list_under_its_own_name() {
+    let mut app = with(&[("Main", Chain::Polygon, EVM)]);
+    let read = reading(Chain::Polygon, 1_699_999_000, &["82.5", "0"]);
+    let change = balance(1, Some(EVM.into()), read);
+    app.vault.commit(change).unwrap();
+    app.act("list", "coins");
+    let (page, name) = (app.page(), "<b>POL</b><small>1 account</small>");
+    assert!(after(&page, r#"data-key="POL""#).contains(name));
+    assert!(after(&page, name).contains("82.5 POL"));
+}
+
+#[test]
 fn everything_is_well_formed_and_every_control_does_something() {
     let mut app = example("Main");
+    // Nobody asked for the transactions of this one yet.
+    let new = add("New", Chain::Bitcoin, "1BvBMSEYstWetqTFn5Au4m4GFg7xJaNVN2");
+    app.vault.commit(new).unwrap();
     let mut html = everything(&mut app);
     html.push(shell().into());
     let known = [
@@ -171,6 +195,11 @@ fn everything_is_well_formed_and_every_control_does_something() {
         "check",
         "check-all",
         "remove",
+        "activity",
+        "latest",
+        "older",
+        "transaction",
+        "copy-id",
         "forget",
         "save",
         "reload",
@@ -203,7 +232,12 @@ fn everything_is_well_formed_and_every_control_does_something() {
                 _ => {}
             }
         }
-        // The page's policy blocks inline handlers and styles, and a link could leave the page.
+        // One link leaves the page, in a new tab that doesn't know where it came from.
+        let out = r#"a class="btn alt" target="_blank" rel="noopener noreferrer" href="https://blockstream.info/tx/"#;
+        if tag.starts_with(out) {
+            continue;
+        }
+        // The page's policy blocks inline handlers and styles.
         let names: String = tag.split('"').step_by(2).collect();
         for bad in [" on", " style", " href"] {
             assert!(!names.contains(bad), "{tag}");
@@ -371,6 +405,9 @@ fn hidden_amounts_are_nowhere() {
         "99,117.63",
         "44.125",
         "77.5",
+        "1,234.56789012",
+        "0.07431",
+        "0.00000322",
     ];
     let shown = everything(&mut app).concat();
     for amount in amounts {

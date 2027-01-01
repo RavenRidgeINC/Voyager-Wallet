@@ -8,8 +8,8 @@ The app has no Internet permission, so it cannot check a balance itself. A balan
 
 Use synthetic data. The app opens on your accounts. **Try the sample wallet** on the first screen and below the list leads to the sample wallet. **My accounts** or the system's back leads out of it.
 
-1. Select **Add account** and paste `0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed`, a test address from [ERC-55](https://eips.ethereum.org/EIPS/eip-55). The address works on Ethereum and Base, so the app asks which one. Change one letter's case. The app says **Check the address. It may be mistyped or cut off.** Paste eight or more words. The field is cleared and stays closed until you select it again. NEAR works with names that end in `.near` or `.tg` only, because a 64-character account ID cannot be told apart from a private key and is cleared.
-2. Add the address on Ethereum, then again. The second attempt is refused. The same address on Base is a separate account.
+1. Select **Add account** and paste `0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed`, a test address from [ERC-55](https://eips.ethereum.org/EIPS/eip-55). The address works on Ethereum, Base, Arbitrum, Optimism and Polygon, so the app asks which one. Change one letter's case. The app says **Check the address. It may be mistyped or cut off.** Paste eight or more words. The field is cleared and stays closed until you select it again. NEAR works with names that end in `.near` or `.tg` only, because a 64-character account ID cannot be told apart from a private key and is cleared.
+2. Add the address on Ethereum, then paste it again. Ethereum now says **Already added** and cannot be chosen. The same address on another network is a separate account. Once it is on all five, the app says so and adds nothing.
 3. Return to the list, select **Balance file** and choose a local UTF-8 JSON or text file of at most 4,096 bytes. This synthetic Bitcoin example represents one satoshi.
 
    ```json
@@ -49,7 +49,7 @@ Address and amount fields ask the keyboard not to learn or suggest text. A keybo
 
 ## Tests of the screens
 
-The [app tests](../android/app/src/test/java/com/ravenridge/voyager/WalletAppTest.kt) use the real screens and the real Rust library on the JVM through [Robolectric](https://robolectric.org/), with made-up accounts. They check that the app opens, that two accounts of one name each lead to their own address, that a balance file goes to the chosen account only and that an account with none of a coin is not one of its holders. A test fails if anything in it opens a network connection through a Java socket. The [storage tests](../android/app/src/test/java/com/ravenridge/voyager/AccountStoreTest.kt) cover the numbers of accounts. CI runs both on Android 16 in the job **Android app**. They don't replace trying the app on a phone.
+The [app tests](../android/app/src/test/java/com/ravenridge/voyager/WalletAppTest.kt) use the real screens and the real Rust library on the JVM through [Robolectric](https://robolectric.org/), with made-up accounts. They check that the app opens, that two accounts of one name each lead to their own address, that a balance file goes to the chosen account only and that an account with none of a coin is not one of its holders. They also add one address on each of the five networks it works on, try to add it again, leave the address field with the Tab key and compare an exact sum of POL. A test fails if anything in it opens a network connection through a Java socket. The [storage tests](../android/app/src/test/java/com/ravenridge/voyager/AccountStoreTest.kt) cover the numbers of accounts. CI runs both on Android 16 in the job **Android app**. They don't replace trying the app on a phone.
 
 To run them, prepare the tools as described [below](#rebuild-from-a-commit), without the NDK and the Android targets for Rust. Then build the JNI library for your computer and start the tests.
 

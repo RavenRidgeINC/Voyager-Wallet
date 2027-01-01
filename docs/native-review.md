@@ -26,6 +26,8 @@ The USDC balance falls from 1240.75 to 1230.5. The ETH balance falls from 1.245 
 | near | travel | NEAR | Explicit named recipient, no storage reserve estimate |
 | monero | monero | XMR | Total and unlocked change together. The sample has no source address to compare |
 
+Arbitrum, Optimism and Polygon have no sample account, so a transfer there cannot be reviewed yet.
+
 ## What crosses each boundary
 
 * The [Rust core](../crates/wallet-core/src/preview.rs) computes balances in integer units. [Formats](../crates/formats/src/address.rs) checks the selected network and address. The [native review library](../crates/review/src/lib.rs) ties the sample sender to that network, rejects matching or similar sender addresses where known, and shows the complete destination. It never reads a provider, account file or key store.

@@ -10,7 +10,7 @@ Voyager shows balances from several networks in one place, with read-only access
 
 ## Web app
 
-The [web app](docs/web.md) is Rust compiled to WebAssembly. It works from phone to desktop width. Add public addresses, check their balances, show an address as a QR code, or try the offline sample wallet with its fee calculator and fake address warning.
+The [web app](docs/web.md) is Rust compiled to WebAssembly. It works from phone to desktop width. Add public addresses, check their balances, see the transactions of a Bitcoin address, show an address as a QR code, or try the offline sample wallet with its fee calculator and fake address warning.
 
 ```sh
 rustup target add wasm32-unknown-unknown
@@ -45,7 +45,7 @@ target/debug/voyager-desktop
 
 ### Offline demo
 
-The app starts offline. Choose a network, toggle **Hide amounts** or use the fee simulator with a sample amount. The simulator uses synthetic balances and fixed fees. Ethereum and Base each have separate ETH and USDC balances. A USDC preview uses the ETH reserve on the same network. The XMR amount plus its fee must fit the unlocked sample balance. The remaining total includes locked XMR. No transaction is built or submitted.
+The app starts offline. Choose a network, toggle **Hide amounts** or use the fee simulator with a sample amount. The simulator uses synthetic balances and fixed fees. Ethereum, Base, Arbitrum and Optimism each have separate ETH and USDC balances. Polygon has POL and USDC. A USDC preview uses the ETH or POL reserve on the same network. The XMR amount plus its fee must fit the unlocked sample balance. The remaining total includes locked XMR. No transaction is built or submitted.
 
 ```sh
 target/debug/voyager preview bitcoin BTC 0.08418499
@@ -67,6 +67,8 @@ Enter a recipient and amount in the desktop demo, or use **Review** in the Andro
 | Network | What you see | Source and limits |
 | --- | --- | --- |
 | Ethereum and Base | ETH and USDC for one address | [PublicNode](https://ethereum.publicnode.com/) and [Base](https://docs.base.org/get-started/connect-to-base). Both balances for each network use the same block number. |
+| Arbitrum and Optimism | ETH and USDC for one address | PublicNode for [Arbitrum](https://arbitrum.publicnode.com/) and [Optimism](https://optimism.publicnode.com/). Same block rule. Counts native USDC only, not bridged USDC.e. |
+| Polygon | POL and USDC for one address | [PublicNode](https://polygon.publicnode.com/). Same block rule. Counts native USDC only, not bridged USDC.e. |
 | Bitcoin | Confirmed BTC at one mainnet address | [Blockstream Esplora](https://github.com/Blockstream/esplora/blob/master/API.md). Excludes mempool activity and any other change addresses. |
 | Solana | Native SOL in one account | [Solana getBalance](https://solana.com/docs/rpc/http/getbalance) with `finalized` commitment. SPL tokens are outside the current scope. |
 | NEAR | Balance for one named account and its locked amount, if any | [FASTNEAR](https://docs.near.org/api/rpc/providers), using [view_account](https://docs.near.org/api/rpc/contracts) with `final` finality. The displayed balance is before storage reserve deductions and excludes tokens. |
@@ -85,9 +87,9 @@ target/debug/voyager-desktop --check < "$snapshot"
 target/debug/voyager-desktop --snapshot < "$snapshot"
 ```
 
-On Ethereum and Base, `balances` returns the original `network`, `block`, `ETH` and `USDC` string fields. For other networks it includes the provider height or confirmation label. `snapshot` emits only the version, network, UTC Unix timestamp and exact decimal balances. The Android picker accepts that file. A snapshot can still reveal financial information. Imported mode never refreshes or queries a provider. Run `target/debug/voyager --help` for usage.
+On Ethereum, Base, Arbitrum and Optimism, `balances` returns `network`, `block`, `ETH` and `USDC` as string fields. On Polygon, `POL` replaces `ETH`. For other networks it includes the provider height or confirmation label. `snapshot` emits only the version, network, UTC Unix timestamp and exact decimal balances. The Android picker accepts that file. A snapshot can still reveal financial information. Imported mode never refreshes or queries a provider. Run `target/debug/voyager --help` for usage.
 
-The [public readers](crates/live/src/public.rs) check the EVM chain ID and block before disclosing the address, then use that block for both ETH and USDC. The contracts follow [Circle's list](https://developers.circle.com/stablecoins/usdc-contract-addresses). If either request fails, no partial balance is returned. Bitcoin checks the mainnet address encoding. Solana requires a 32-byte public address. NEAR accepts named accounts only.
+The [public readers](crates/live/src/public.rs) check the EVM chain ID and block before disclosing the address, then use that block for both the network's own coin and USDC. The contracts follow [Circle's list](https://developers.circle.com/stablecoins/usdc-contract-addresses). If either request fails, no partial balance is returned. Bitcoin checks the mainnet address encoding. Solana requires a 32-byte public address. NEAR accepts named accounts only.
 
 ### Optional Monero support on Linux
 

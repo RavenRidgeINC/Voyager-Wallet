@@ -2,7 +2,7 @@ package com.ravenridge.voyager
 
 /** Addresses that pass the checks and belong to nobody we know of. Only for trying things out. */
 internal fun samplePayee(network: Network): String = when (network) {
-    Network.ETHEREUM, Network.BASE -> "0x0000000000000000000000000000000000000b0b"
+    Network.ETHEREUM, Network.BASE, Network.ARBITRUM, Network.OPTIMISM, Network.POLYGON -> "0x0000000000000000000000000000000000000b0b"
     Network.BITCOIN -> "bc1qsamplepayeeqqqqqqqqqqqqqqqqqqqqqrxurnq"
     Network.SOLANA -> "FriendPayee11111111111111111111111111111111"
     Network.NEAR -> "sample-friend.near"

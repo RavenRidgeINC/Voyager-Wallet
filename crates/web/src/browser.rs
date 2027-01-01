@@ -10,7 +10,7 @@ use js_sys::{Function, Reflect, Uint8Array};
 use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap};
 use std::rc::Rc;
-use voyager_live::{Error, Value, lookup_public};
+use voyager_live::{Error, Value, history_public, lookup_public};
 use wasm_bindgen::{JsCast, JsValue, closure::Closure, prelude::wasm_bindgen};
 use wasm_bindgen_futures::{JsFuture, spawn_local};
 use web_sys::{
@@ -20,6 +20,7 @@ use web_sys::{
     Window,
 };
 
+use crate::activity::Load;
 use crate::app::{App, Effect, Job, Sheet, cut, row};
 use crate::motion::{COPIED, PASS, STEP, TOLD, TURN, WAIT};
 use crate::pages::shell;
@@ -247,7 +248,7 @@ fn listen_to(ui: &Shared, root: &Element) {
         if let Some(key) = key.filter(|key| key.key() == "Tab" && ui.dialog.open()) {
             // A menu on wide screens has a Close button that nobody sees and that takes no focus.
             let seen = |control: &Element| control.get_client_rects().length() > 0;
-            let controls: Vec<_> = all(&ui.dialog, "button, input").filter(seen).collect();
+            let controls: Vec<_> = all(&ui.dialog, "a, button, input").filter(seen).collect();
             let (first, last) = (controls.first().cloned(), controls.last().cloned());
             let (edge, other) = if key.shift_key() {
                 (first, last)
@@ -392,7 +393,7 @@ fn listen_to(ui: &Shared, root: &Element) {
 
 /// Carries out what the app decided, in order.
 fn run(shared: &Shared, effects: Vec<Effect>) {
-    let mut checks = Vec::new();
+    let (mut checks, mut loads) = (Vec::new(), Vec::new());
     let Ok(mut ui) = shared.try_borrow_mut() else {
         return;
     };
@@ -455,6 +456,14 @@ fn run(shared: &Shared, effects: Vec<Effect>) {
             Effect::Leave(html, at) => ui.leave_row(&html, at),
             Effect::Refresh => ui.draw(Why::Background),
             Effect::Progress => ui.draw(Why::Check),
+            Effect::Onward(from, to) => {
+                let here = document().active_element();
+                let waits = here.is_some_and(|here| here.matches(from).unwrap_or(false));
+                ui.draw(Why::Check);
+                if let Some(element) = ui.find(&to).filter(|_| waits) {
+                    focus(&element, false);
+                }
+            }
             Effect::Hints => ui.write_hints(),
             Effect::Put(name, text) => ui.put(name, &text),
             Effect::Shut(name) => {
@@ -473,7 +482,8 @@ fn run(shared: &Shared, effects: Vec<Effect>) {
             Effect::Say(text) => ui.say(&text),
             Effect::Tell(text) => ui.toast(&text, TOLD),
             Effect::Check(jobs) => checks.extend(jobs),
-            Effect::Copy(address) => spawn_local(copy(shared.clone(), address)),
+            Effect::Load(load) => loads.push(load),
+            Effect::Copy(text, said) => spawn_local(copy(shared.clone(), text, said)),
             Effect::PickFile => {
                 let picker = ui.root.query_selector("input[type=file]").ok().flatten();
                 if let Some(picker) = picker.and_then(|p| p.dyn_into::<HtmlElement>().ok()) {
@@ -509,19 +519,25 @@ fn run(shared: &Shared, effects: Vec<Effect>) {
         sketch(shared);
     }
     for line in lines {
-        notice(shared, line.clone());
+        let jobs = line.clone();
+        notice(shared, move |app| app.waiting(&jobs));
         spawn_local(check(shared.clone(), line));
+    }
+    for asked in loads {
+        let slow = asked.clone();
+        notice(shared, move |app| app.loading(&slow));
+        spawn_local(load(shared.clone(), asked));
     }
 }
 
 /// A quick answer needs no word about waiting.
-fn notice(ui: &Shared, jobs: Vec<Job>) {
+fn notice(ui: &Shared, react: impl FnOnce(&mut App<Local>) -> Vec<Effect> + 'static) {
     let ui = ui.clone();
     later(WAIT, move || {
         let effects = match ui.try_borrow_mut() {
             Ok(mut ui) => {
                 ui.app.now = now();
-                ui.app.waiting(&jobs)
+                react(&mut ui.app)
             }
             Err(_) => return,
         };
@@ -544,25 +560,36 @@ fn sketch(shared: &Shared) {
     later(PASS, move || sketch(&shared));
 }
 
+/// One request for this job, if somebody still waits for it. `reason` is why nothing comes of it, if so.
+async fn ask(
+    ui: &Shared,
+    job: &Job,
+    (url, body): (&str, Option<Value>),
+    limits: fetch::Limits,
+    reason: &mut Reason,
+) -> Result<Value, Error> {
+    let abort = AbortController::new().map_err(|_| Error::Unavailable)?;
+    {
+        let mut ui = ui.try_borrow_mut().map_err(|_| Error::Unavailable)?;
+        if !ui.app.wanted(job) {
+            return Err(Error::Unavailable);
+        }
+        ui.requests.retain(|(other, _)| other != job);
+        ui.requests.push((job.clone(), abort.clone()));
+    }
+    let answer = fetch::request(job.chain, url, body, &abort, limits).await;
+    *reason = match &answer {
+        Ok(answer) => Reason::answer(job.chain, answer),
+        Err(reason) => *reason,
+    };
+    answer.map_err(|_| Error::Unavailable)
+}
+
 async fn check(ui: Shared, jobs: Vec<Job>) {
     for job in jobs {
         let mut reason = Reason::Unknown;
         let mut request = async |url: &str, body: Option<Value>| {
-            let abort = AbortController::new().map_err(|_| Error::Unavailable)?;
-            {
-                let mut ui = ui.try_borrow_mut().map_err(|_| Error::Unavailable)?;
-                if !ui.app.wanted(&job) {
-                    return Err(Error::Unavailable);
-                }
-                ui.requests.retain(|(other, _)| other != &job);
-                ui.requests.push((job.clone(), abort.clone()));
-            }
-            let answer = fetch::request(job.chain, url, body, &abort).await;
-            reason = match &answer {
-                Ok(answer) => Reason::answer(job.chain, answer),
-                Err(reason) => *reason,
-            };
-            answer.map_err(|_| Error::Unavailable)
+            ask(&ui, &job, (url, body), fetch::BALANCE, &mut reason).await
         };
         let wanted = ui.try_borrow().is_ok_and(|ui| ui.app.wanted(&job));
         if !wanted {
@@ -579,6 +606,24 @@ async fn check(ui: Shared, jobs: Vec<Job>) {
         };
         run(&ui, effects);
     }
+}
+
+async fn load(ui: Shared, load: Load) {
+    let (job, mut reason) = (&load.job, Reason::Unknown);
+    let mut request = async |url: &str, body: Option<Value>| {
+        ask(&ui, job, (url, body), fetch::HISTORY, &mut reason).await
+    };
+    let after = load.after.as_deref();
+    let answer = history_public(job.chain, &job.address, after, &mut request).await;
+    let effects = match ui.try_borrow_mut() {
+        Ok(mut ui) => {
+            ui.app.now = now();
+            ui.requests.retain(|(other, _)| other != job);
+            ui.app.loaded(&load, answer.map_err(|_| reason))
+        }
+        Err(_) => return,
+    };
+    run(&ui, effects);
 }
 
 /// Reads one byte more than allowed at most, so a huge file is refused without loading it.
@@ -600,24 +645,21 @@ async fn open(ui: Shared, file: File) {
     run(&ui, effects);
 }
 
-async fn copy(ui: Shared, address: String) {
+async fn copy(ui: Shared, text: String, [done, failed]: [&'static str; 2]) {
     // Browsers offer the clipboard only on secure pages.
     let navigator = window().navigator();
     let there = Reflect::get(&navigator, &"clipboard".into()).is_ok_and(|c| c.is_object());
     let copied = there
-        && JsFuture::from(navigator.clipboard().write_text(&address))
+        && JsFuture::from(navigator.clipboard().write_text(&text))
             .await
             .is_ok();
     if copied {
         if let Ok(ui) = ui.try_borrow() {
-            ui.toast("Address copied", COPIED);
+            ui.toast(done, COPIED);
         }
     } else {
         // It is on screen wherever it can be copied.
-        run(
-            &ui,
-            vec![Effect::Tell("Select the address to copy it".into())],
-        );
+        run(&ui, vec![Effect::Tell(failed.into())]);
     }
 }
 

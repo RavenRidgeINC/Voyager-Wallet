@@ -28,6 +28,8 @@ pub enum Icon {
     Copy,
     Ok,
     Close,
+    Wait,
+    Within,
 }
 
 pub fn icon(icon: Icon) -> String {
@@ -43,6 +45,8 @@ pub fn icon(icon: Icon) -> String {
         Icon::Copy => "M9 9h12v12H9zM15 5V3H3v12h2",
         Icon::Ok => "M4 12l5 5L20 6",
         Icon::Close => "M5 5l14 14M19 5 5 19",
+        Icon::Wait => "M12 7v5l3 2M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0",
+        Icon::Within => "M4 8h15l-4-4M20 16H5l4 4",
     };
     let class = if icon == Icon::Down { "ic car" } else { "ic" };
     format!(
@@ -171,7 +175,8 @@ pub fn dollars(cents: u128, hidden: bool) -> String {
 /// The coins Voyager reads on a network, the one that pays the fees first.
 pub fn symbols(chain: Chain) -> &'static [&'static str] {
     match chain {
-        Chain::Ethereum | Chain::Base => &["ETH", "USDC"],
+        Chain::Ethereum | Chain::Base | Chain::Arbitrum | Chain::Optimism => &["ETH", "USDC"],
+        Chain::Polygon => &["POL", "USDC"],
         Chain::Bitcoin => &["BTC"],
         Chain::Solana => &["SOL"],
         Chain::Near => &["NEAR"],
@@ -217,7 +222,7 @@ pub fn coins(balances: &[Balance]) -> impl Iterator<Item = (&str, &str)> {
 
 const MINUTE: u64 = 60;
 const HOUR: u64 = 60 * MINUTE;
-const DAY: u64 = 24 * HOUR;
+pub const DAY: u64 = 24 * HOUR;
 
 /// Whether this clock hasn't got there yet. It may be a little off.
 pub fn ahead(then: u64, now: u64) -> bool {
@@ -242,8 +247,19 @@ pub fn since(then: u64, now: u64) -> String {
     format!(r#"<span data-ago="{then}">{}</span>"#, ago(then, now))
 }
 
-/// `14 Nov 2023, 22:13 UTC`, by the usual civil calendar arithmetic.
+/// `14 Nov 2023, 22:13 UTC`
 pub fn date(seconds: u64) -> String {
+    format!("{}, {}", day(seconds), clock(seconds))
+}
+
+/// `22:13 UTC`
+pub fn clock(seconds: u64) -> String {
+    let (hour, minute) = (seconds % DAY / HOUR, seconds % HOUR / MINUTE);
+    format!("{hour:02}:{minute:02} UTC")
+}
+
+/// `14 Nov 2023` in UTC, by the usual civil calendar arithmetic.
+pub fn day(seconds: u64) -> String {
     const MONTHS: [&str; 12] = [
         "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
     ];
@@ -255,11 +271,9 @@ pub fn date(seconds: u64) -> String {
     let month = (5 * day + 2) / 153;
     let year = era * 400 + year + u64::from(month >= 10);
     format!(
-        "{} {} {year}, {:02}:{:02} UTC",
+        "{} {} {year}",
         day - (153 * month + 2) / 5 + 1,
-        MONTHS[(month as usize + 2) % 12],
-        seconds % DAY / HOUR,
-        seconds % HOUR / MINUTE
+        MONTHS[(month as usize + 2) % 12]
     )
 }
 
@@ -299,7 +313,7 @@ mod tests {
                 "0x0000001234",
                 "<span>0x0000</span><span><mark>f</mark><mark>a</mark>1234</span>",
             ),
-            // Capital letters are a checksum on Ethereum and Base, and another address elsewhere.
+            // Capital letters are a checksum on EVM networks, and another address elsewhere.
             ("0xAB", "0xab", "<span>0xAB</span>"),
             ("1AB", "1ab", "<span>1<mark>A</mark><mark>B</mark></span>"),
             ("12", "1", "<span>1<mark>2</mark></span>"),

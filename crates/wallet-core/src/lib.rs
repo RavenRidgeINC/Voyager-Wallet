@@ -13,16 +13,22 @@ pub enum Chain {
     Solana,
     Near,
     Monero,
+    Arbitrum,
+    Optimism,
+    Polygon,
 }
 
 impl Chain {
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 9] = [
         Self::Ethereum,
         Self::Base,
         Self::Bitcoin,
         Self::Solana,
         Self::Near,
         Self::Monero,
+        Self::Arbitrum,
+        Self::Optimism,
+        Self::Polygon,
     ];
 
     pub fn parse(id: &str) -> Option<Self> {
@@ -38,6 +44,9 @@ impl Chain {
             Self::Solana => "solana",
             Self::Near => "near",
             Self::Monero => "monero",
+            Self::Arbitrum => "arbitrum",
+            Self::Optimism => "optimism",
+            Self::Polygon => "polygon",
         }
     }
 
@@ -49,14 +58,33 @@ impl Chain {
             Self::Solana => "Solana",
             Self::Near => "NEAR",
             Self::Monero => "Monero",
+            Self::Arbitrum => "Arbitrum",
+            Self::Optimism => "Optimism",
+            Self::Polygon => "Polygon",
         }
     }
 
-    /// Mainnet identity shared by balance reads and offline transaction review.
+    /// The coin that pays the fees.
+    pub fn native(self) -> &'static str {
+        match self {
+            Self::Ethereum | Self::Base | Self::Arbitrum | Self::Optimism => "ETH",
+            Self::Bitcoin => "BTC",
+            Self::Solana => "SOL",
+            Self::Near => "NEAR",
+            Self::Monero => "XMR",
+            Self::Polygon => "POL",
+        }
+    }
+
+    /// Mainnet identity shared by balance reads and offline transaction review: the chain ID and the USDC contract
+    /// that [Circle](https://developers.circle.com/stablecoins/usdc-contract-addresses) issues there.
     pub fn evm(self) -> Option<(u32, &'static str)> {
         match self {
             Self::Ethereum => Some((1, "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48")),
             Self::Base => Some((8453, "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913")),
+            Self::Arbitrum => Some((42161, "0xaf88d065e77c8cC2239327C5EDb3A432268e5831")),
+            Self::Optimism => Some((10, "0x0b2C639c533813f4Aa9D7837CAf62653d097Ff85")),
+            Self::Polygon => Some((137, "0x3c499c542cEF5E3811e1192ce70d8cC03d5c3359")),
             _ => None,
         }
     }
@@ -69,6 +97,9 @@ impl Chain {
             Self::Solana => "api.mainnet-beta.solana.com",
             Self::Near => "rpc.mainnet.fastnear.com",
             Self::Monero => "127.0.0.1:18082",
+            Self::Arbitrum => "arbitrum-one-rpc.publicnode.com",
+            Self::Optimism => "optimism-rpc.publicnode.com",
+            Self::Polygon => "polygon-bor-rpc.publicnode.com",
         }
     }
 }
@@ -86,7 +117,10 @@ const MAX_U256: &str =
 
 pub fn validate(chain: Chain, balances: &[Balance]) -> Result<(), &'static str> {
     let assets: &[(&str, usize, &str)] = match chain {
-        Chain::Ethereum | Chain::Base => &[("ETH", 18, MAX_U256), ("USDC", 6, MAX_U256)],
+        Chain::Ethereum | Chain::Base | Chain::Arbitrum | Chain::Optimism => {
+            &[("ETH", 18, MAX_U256), ("USDC", 6, MAX_U256)]
+        }
+        Chain::Polygon => &[("POL", 18, MAX_U256), ("USDC", 6, MAX_U256)],
         Chain::Bitcoin => &[("BTC", 8, MAX_U64)],
         Chain::Solana => &[("SOL", 9, MAX_U64)],
         Chain::Near if balances.len() == 2 => {
@@ -143,6 +177,9 @@ pub fn demo(chain: Chain) -> Vec<Balance> {
         Chain::Solana => &[("SOL", "12.75")],
         Chain::Near => &[("NEAR", "48.5")],
         Chain::Monero => &[("XMR total", "2.62"), ("XMR unlocked", "2.5")],
+        Chain::Arbitrum => &[("ETH", "0.08"), ("USDC", "170")],
+        Chain::Optimism => &[("ETH", "0.02"), ("USDC", "64.2")],
+        Chain::Polygon => &[("POL", "82"), ("USDC", "35.5")],
     };
     balances
         .iter()
@@ -166,15 +203,40 @@ mod tests {
             ("solana", "Solana", "api.mainnet-beta.solana.com"),
             ("near", "NEAR", "rpc.mainnet.fastnear.com"),
             ("monero", "Monero", "127.0.0.1:18082"),
+            ("arbitrum", "Arbitrum", "arbitrum-one-rpc.publicnode.com"),
+            ("optimism", "Optimism", "optimism-rpc.publicnode.com"),
+            ("polygon", "Polygon", "polygon-bor-rpc.publicnode.com"),
         ];
+        assert_eq!(metadata.len(), Chain::ALL.len());
         for (chain, (id, name, provider)) in Chain::ALL.into_iter().zip(metadata) {
             assert_eq!(Chain::parse(id), Some(chain));
             assert_eq!(chain.id(), id);
             assert_eq!(chain.name(), name);
             assert_eq!(chain.provider(), provider);
         }
-        for id in ["", "ETH", "Bitcoin", "NEAR", " near", "monero\n", "polygon"] {
+        for id in ["", "ETH", "Bitcoin", "NEAR", " near", "monero\n", "zcash"] {
             assert_eq!(Chain::parse(id), None, "{id:?}");
+        }
+    }
+
+    #[test]
+    fn the_first_balance_is_the_coin_that_pays_the_fees() {
+        for chain in Chain::ALL {
+            let first = &demo(chain)[0].symbol;
+            assert_eq!(first.split(' ').next(), Some(chain.native()), "{chain:?}");
+        }
+    }
+
+    #[test]
+    fn evm_networks_have_their_own_chain_id_and_contract() {
+        let networks: Vec<_> = Chain::ALL.into_iter().filter_map(Chain::evm).collect();
+        assert_eq!(
+            networks.iter().map(|(id, _)| *id).collect::<Vec<_>>(),
+            [1, 8453, 42161, 10, 137]
+        );
+        for (index, (_, contract)) in networks.iter().enumerate() {
+            assert_eq!(contract.len(), 42);
+            assert!(networks[..index].iter().all(|(_, other)| other != contract));
         }
     }
 
@@ -193,7 +255,7 @@ mod tests {
             balances.push(balances[0].clone());
             assert!(validate(chain, &balances).is_err());
         }
-        for chain in [Chain::Ethereum, Chain::Base, Chain::Monero] {
+        for chain in [Chain::Ethereum, Chain::Polygon, Chain::Monero] {
             let mut balances = demo(chain);
             assert!(validate(chain, &balances[..1]).is_err());
             balances.swap(0, 1);

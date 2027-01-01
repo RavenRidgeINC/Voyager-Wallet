@@ -28,6 +28,9 @@ fn receive_warns_about_the_network_and_shows_the_whole_address() {
     assert!(code.contains(warning) && code.contains(&addr(BASE)));
     assert!(code.contains("QR code of the address below") && code.contains("Back"));
     assert!(open(&mut app, "code/5").contains("Only send NEAR to this address."));
+    let mut polygon = with(&[("Main", Chain::Polygon, EVM)]);
+    let code = open(&mut polygon, "code/1");
+    assert!(code.contains("Only send POL or USDC on Polygon to this address."));
     assert!(open(&mut app, "code/6").is_empty());
     // From the account's own page there is no list to go back to.
     app.visit(Route::Account(2));
@@ -101,8 +104,16 @@ fn check_all_says_together_only_if_somebody_learns_that() {
         ("Savings", Chain::Bitcoin, BTC),
     ]);
     let question = open(&mut app, "check-all");
-    assert!(question.contains("Check 2 accounts?") && !question.contains("belong together"));
+    assert!(question.contains("Check 2 accounts?") && !question.contains("belong"));
     assert!(!question.contains("Not included"));
+    // One service for one network, and one that has a name for each.
+    for (other, one_service) in [(Chain::Polygon, false), (Chain::Ethereum, true)] {
+        let mut app = with(&[("Main", Chain::Polygon, EVM), ("Spending", other, BASE)]);
+        let question = open(&mut app, "check-all");
+        assert!(question.contains("can tell that they belong together."));
+        let names = "All names ending in publicnode.com belong to one service.";
+        assert_eq!(question.contains(names), one_service);
+    }
     // Nothing to ask about, so no question either.
     let mut app = with(&[("Trading", Chain::Solana, SOL)]);
     assert!(open(&mut app, "check-all").is_empty());

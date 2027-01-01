@@ -55,16 +55,36 @@ fn raw_balance(symbol: &str, amount: &str) -> Balance {
 
 #[test]
 fn evm_uses_the_expected_chain_and_one_block_for_both_balances() {
-    for (chain, chain_id, token) in [
+    for (chain, chain_id, token, coin) in [
         (
             Chain::Ethereum,
             "0x1",
             "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48",
+            "ETH",
         ),
         (
             Chain::Base,
             "0x2105",
             "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+            "ETH",
+        ),
+        (
+            Chain::Arbitrum,
+            "0xa4b1",
+            "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
+            "ETH",
+        ),
+        (
+            Chain::Optimism,
+            "0xa",
+            "0x0b2C639c533813f4Aa9D7837CAf62653d097Ff85",
+            "ETH",
+        ),
+        (
+            Chain::Polygon,
+            "0x89",
+            "0x3c499c542cEF5E3811e1192ce70d8cC03d5c3359",
+            "POL",
         ),
     ] {
         let (result, requests) = evm_read(
@@ -96,7 +116,7 @@ fn evm_uses_the_expected_chain_and_one_block_for_both_balances() {
             (
                 "Block 9007199254740993".into(),
                 vec![
-                    raw_balance("ETH", "123456789012345678901.234567890123456789"),
+                    raw_balance(coin, "123456789012345678901.234567890123456789"),
                     raw_balance("USDC", "123456789012345678.901234"),
                 ],
             )

@@ -3,6 +3,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use voyager_core::Chain;
 use voyager_formats::{Inspection, Snapshot, inspect, normalize, read_snapshot};
 
+use crate::activity::{Activity, Load};
 use crate::holdings::Holdings;
 use crate::identity::{Identity, identities};
 use crate::pages::sign;
@@ -36,8 +37,10 @@ pub enum Effect {
     Leave(String, usize),
     /// Something changed in the background. A form stays as it is.
     Refresh,
-    /// A check takes a while or is over. The page of its account may still be moving.
+    /// A request takes a while or is over. The page of its account may still be moving.
     Progress,
+    /// The same. If the focus is on the first of these, it goes on to the second.
+    Onward(&'static str, String),
     /// Update only the texts around the fields of a form.
     Hints,
     /// Opens or closes the accounts that hold this coin.
@@ -50,12 +53,13 @@ pub enum Effect {
     /// The same in a few words on screen, for something that leaves no other trace.
     Tell(String),
     Check(Vec<Job>),
-    /// The address of this account.
-    Copy(String),
+    Load(Load),
+    /// This text, and what to say if it worked and if it didn't.
+    Copy(String, [&'static str; 2]),
     PickFile,
 }
 
-/// One balance check, started by one click.
+/// One account to ask about, because of one click.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Job {
     pub run: u64,
@@ -81,6 +85,10 @@ pub enum Sheet {
     Older(u32),
     Rename,
     Remove,
+    /// Whether to ask for the transactions of the account on this page.
+    Activity,
+    /// One of them. The account's `Activity` knows which.
+    Transaction,
     Forget,
     /// The fee calculator needs the amounts that are hidden now.
     Reveal(u32),
@@ -104,6 +112,7 @@ impl Sheet {
             ("file", id) => Self::File(id),
             ("rename", None) => Self::Rename,
             ("remove", None) => Self::Remove,
+            ("activity", None) => Self::Activity,
             ("forget", None) => Self::Forget,
             ("from", None) => Self::From,
             ("coin", None) => Self::Coin,
@@ -136,12 +145,9 @@ impl AddForm {
         inspect(&self.address)
     }
 
-    /// The network, once it is certain.
-    pub fn chain(&self) -> Option<Chain> {
-        match self.found().chains.as_slice() {
-            [chain] => Some(*chain),
-            chains => self.picked.filter(|chain| chains.contains(chain)),
-        }
+    /// The address as it is saved for this network.
+    fn saved_as(&self, chain: Chain) -> Option<String> {
+        normalize(chain, &compact(chain, &self.address))
     }
 }
 
@@ -185,7 +191,10 @@ pub struct App<D> {
     checks: BTreeMap<u32, (Job, bool)>,
     /// Why the last check of an account failed, if it was in this tab.
     reasons: BTreeMap<u32, Reason>,
-    runs: u64,
+    /// The transactions of each account that somebody asked for. They are only here.
+    pub(crate) activities: BTreeMap<u32, Activity>,
+    /// Counts the jobs, so that an answer belongs to one of them.
+    pub(crate) runs: u64,
 }
 
 const FIELDS: [&str; 5] = ["address", "name", "rename", "to", "amount"];
@@ -229,6 +238,7 @@ impl<D: Disk> App<D> {
             alert: "",
             checks: BTreeMap::new(),
             reasons: BTreeMap::new(),
+            activities: BTreeMap::new(),
             runs: 0,
         }
     }
@@ -327,10 +337,11 @@ impl<D: Disk> App<D> {
     }
 
     /// Opens a sheet, if there is something to show in it.
-    fn open(&mut self, sheet: Sheet) -> Vec<Effect> {
+    pub(crate) fn open(&mut self, sheet: Sheet) -> Vec<Effect> {
         match sheet {
             // The answer is already on its way.
             Sheet::Check(id) if self.checks.contains_key(&id) => return Vec::new(),
+            Sheet::Activity if self.agreed() => return Vec::new(),
             Sheet::File(origin) => {
                 self.file = FileForm {
                     origin,
@@ -433,6 +444,11 @@ impl<D: Disk> App<D> {
                 self.check(&ids)
             }
             "remove" if self.sheet == Some(Sheet::Remove) => self.remove(),
+            "activity" if self.sheet == Some(Sheet::Activity) => self.agree(),
+            "latest" => self.load(false),
+            "older" => self.load(true),
+            "transaction" => self.show(id),
+            "copy-id" => self.copy_id(),
             "forget" if self.sheet == Some(Sheet::Forget) => self.forget(),
             "save" => {
                 self.vault.save_again();
@@ -444,7 +460,8 @@ impl<D: Disk> App<D> {
             }
             "copy" => {
                 let address = self.account(number).and_then(|a| a.address.clone());
-                let copy = address.map(Effect::Copy);
+                let said = ["Address copied", "Select the address to copy it"];
+                let copy = address.map(|address| Effect::Copy(address, said));
                 copy.into_iter().collect()
             }
             "pick-file" => vec![Effect::PickFile],
@@ -553,15 +570,37 @@ impl<D: Disk> App<D> {
         }
     }
 
+    /// The networks the address in the form belongs to, and whether it is saved on each already.
+    pub fn options(&self) -> Vec<(Chain, bool)> {
+        let holder = |chain| self.vault.store.holder(chain, &self.add.saved_as(chain)?);
+        let chains = self.add.found().chains.into_iter();
+        chains
+            .map(|chain| (chain, holder(chain).is_some()))
+            .collect()
+    }
+
+    /// The network of the new account, once it is certain.
+    pub fn chosen(&self) -> Option<Chain> {
+        match self.options().as_slice() {
+            // No choice here. If the address is saved already, adding it names the account.
+            [(chain, _)] => Some(*chain),
+            several => {
+                let free = |chain: &Chain| several.contains(&(*chain, false));
+                self.add.picked.filter(free)
+            }
+        }
+    }
+
     fn submit_add(&mut self) -> Vec<Effect> {
+        let chain = self.chosen();
+        let taken = chain.is_none() && self.options().iter().all(|(_, saved)| *saved);
         let form = &mut self.add;
         form.tried = true;
         form.error.clear();
-        let chain = form.chain();
         let wrong = if form.address.trim().is_empty() {
             form.error = "Enter a public address.".into();
             "address"
-        } else if form.found().chains.is_empty() || chain == Some(Chain::Monero) {
+        } else if taken || chain == Some(Chain::Monero) {
             // The text under the field already says what is wrong.
             "address"
         } else if chain.is_none() {
@@ -578,7 +617,7 @@ impl<D: Disk> App<D> {
         let added = self.vault.commit(Change::Add {
             name: form.name.clone(),
             chain,
-            address: normalize(chain, &compact(chain, &form.address)),
+            address: form.saved_as(chain),
             reading: None,
         });
         match added {
@@ -624,7 +663,7 @@ impl<D: Disk> App<D> {
         ]
     }
 
-    fn name(&self, id: u32) -> &str {
+    pub(crate) fn name(&self, id: u32) -> &str {
         self.saved(id).map_or("", |account| &account.name)
     }
 
@@ -759,6 +798,7 @@ impl<D: Disk> App<D> {
         }
         self.checks.remove(&id);
         self.reasons.remove(&id);
+        self.activities.remove(&id);
         let mut effects = vec![self.home()];
         effects.extend(trace);
         effects.extend(next);
@@ -769,6 +809,7 @@ impl<D: Disk> App<D> {
     fn forget(&mut self) -> Vec<Effect> {
         self.checks.clear();
         self.reasons.clear();
+        self.activities.clear();
         self.add = AddForm::default();
         let cleared = self.vault.forget();
         let store = &self.vault.store;
@@ -826,10 +867,10 @@ impl<D: Disk> App<D> {
 
     /// False once the account is gone or something newer took over. Nothing more is sent then.
     pub fn wanted(&self, job: &Job) -> bool {
-        self.checks
-            .get(&job.id)
-            .is_some_and(|(newest, _)| newest == job)
-            && fits(&self.vault.store, job)
+        let check = self.checks.get(&job.id).map(|(newest, _)| newest);
+        let activity = self.activities.get(&job.id);
+        let load = activity.and_then(|activity| Some(&activity.load.as_ref()?.0.job));
+        [check, load].contains(&Some(job)) && fits(&self.vault.store, job)
     }
 
     pub fn answer(
@@ -883,10 +924,15 @@ impl<D: Disk> App<D> {
         if gone && self.vault.trouble == Some(Trouble::Unsaved) {
             self.vault.give_up();
         }
-        if std::mem::take(&mut self.checks).is_empty() {
-            return Vec::new();
+        let mut loads = self.activities.values().map(|activity| &activity.load);
+        let idle = self.checks.is_empty() && loads.all(Option::is_none);
+        self.checks.clear();
+        self.activities.retain(|_, activity| activity.stop());
+        if idle {
+            Vec::new()
+        } else {
+            vec![Effect::Refresh]
         }
-        vec![Effect::Refresh]
     }
 
     /// Another tab changed what is stored, or has `forgotten` all of it.
@@ -894,12 +940,15 @@ impl<D: Disk> App<D> {
         let trouble = self.vault.trouble;
         if forgotten {
             self.vault.give_up();
+            self.activities.clear();
         }
         self.vault.reload();
         let store = &self.vault.store;
         let failed = |id| store.account(id).is_some_and(|account| account.failed);
         self.reasons.retain(|id, _| failed(*id));
         self.checks.retain(|_, (job, _)| fits(store, job));
+        self.activities
+            .retain(|id, activity| activity.fits(store.account(*id)));
         self.filter = self.network();
         self.settle();
         if trouble == self.vault.trouble {
@@ -916,9 +965,9 @@ fn fits(store: &Store, job: &Job) -> bool {
     account.is_some_and(|account| account.address.as_ref() == Some(&job.address))
 }
 
-/// The first control with this `data-f`.
+/// The first control with this `data-f` that can be used.
 fn focus(field: &str) -> Effect {
-    Effect::Focus(format!("[data-f={field}]"))
+    Effect::Focus(format!("[data-f={field}]:enabled"))
 }
 
 fn focus_row(id: u32) -> Effect {

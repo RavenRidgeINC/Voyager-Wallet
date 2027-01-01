@@ -1,6 +1,6 @@
 # Voyager in the browser
 
-The web app shows balances of public addresses and has a sample wallet to try things out. It is Rust compiled to WebAssembly. It cannot create a wallet, accept a recovery phrase or private key, sign or send. No site is published from this repository.
+The web app shows balances of public addresses and the transactions of Bitcoin addresses. It also has a sample wallet to try things out. It is Rust compiled to WebAssembly. It cannot create a wallet, accept a recovery phrase or private key, sign or send. No site is published from this repository.
 
 ## Build and open it
 
@@ -26,6 +26,8 @@ The repository has no JavaScript files. `wasm-bindgen` generates the bindings du
 
 A page is a band with its edge, the text on that band and the content below it, each its own element. The home page and the sample wallet are the same code with other accounts. Questions, choices, QR codes and balance files open in the browser's own dialog above the page: a sheet from the bottom up to 680 px, a dialog or menu above that. The dialog keeps the focus inside, closes with Escape and gives the focus back. The planets are drawn by [voyager-drawing](../crates/drawing/src/lib.rs) on a canvas. [One style sheet](../crates/web/static/style.css) has the colours for light and dark, the type and the arrangement.
 
+An address that starts with `0x` works on five networks, and each is an account of its own. Voyager asks which one you mean and doesn't offer those that have the address already.
+
 Accounts may share a name and a network. Where you choose one, each shows its name, its network and a short form of its address that differs from all others in the wallet, or its number, such as **Account 7**, if it has no address. Other lists add that last part only to accounts that would look the same without it. The names screen readers get [come from the same place](../crates/web/src/identity.rs) and always have all three parts.
 
 [One file](../crates/web/src/motion.rs) has every duration and the clock behind them, [another](../crates/web/src/change.rs) how one page gives way to the next. A movement that turns around halfway goes on from where it is with the speed it has. Rust draws the frames, and asks for them only while something moves. With reduced motion everything is at its place at once.
@@ -33,6 +35,8 @@ Accounts may share a name and a network. Where you choose one, each shows its na
 ## What is stored
 
 Accounts are saved in this browser's local storage, in one entry named `voyager-wallet-1`: name, network, address, the last balance with its time and source, and whether amounts are hidden. The entry isn't encrypted. Anyone who uses this browser profile, extensions with access to the page, and every page on the same origin can read it. **Forget everything** removes it.
+
+Transactions are never saved. They are gone after a reload, and when their account is removed, here or in another tab.
 
 There are no cookies and no other entries. The page's links contain a number for an account, never its address or name. What you did in the sample wallet, the chosen list and the network filter are gone after a reload.
 
@@ -44,22 +48,31 @@ There are no cookies and no other entries. The page's links contain a number for
 
 ## What leaves the device, and when
 
-Opening the page loads its own files. Nothing else is requested until you press **Check balance** or **Check all** and confirm the question that follows. The question names each service and what it will see. Adding an account asks nobody. Nothing refreshes by itself.
+Opening the page loads its own files. Nothing else is requested until you press **Check balance**, **Check all** or **Show transactions** and confirm the question that follows. The question names each service and what it will see. Adding an account asks nobody. Nothing refreshes by itself.
+
+The page of a Bitcoin account has a button **Show transactions** with a question of its own. Checking a balance doesn't load them. After a yes, **Load older transactions** and **Refresh** ask without a question until the page is loaded again.
 
 | Network | Service | What it is asked |
 | --- | --- | --- |
 | Ethereum | `ethereum-rpc.publicnode.com` | chain ID, latest block, then ETH and USDC at that block, in four requests |
 | Base | `mainnet.base.org` | the same |
-| Bitcoin | `blockstream.info` | confirmed amounts of the address, in one request |
+| Arbitrum | `arbitrum-one-rpc.publicnode.com` | the same |
+| Optimism | `optimism-rpc.publicnode.com` | the same |
+| Polygon | `polygon-bor-rpc.publicnode.com` | the same, with POL instead of ETH |
+| Bitcoin | `blockstream.info` | confirmed amounts of the address, in one request. For transactions the latest block and the newest 25 in blocks with up to 50 that wait, in two requests. Each older page of 25 is one more. If a page comes back empty, another request asks whether the last transaction still counts. |
 | NEAR | `rpc.mainnet.fastnear.com` | the account at the final block, in one request |
 | Solana | none | `api.mainnet-beta.solana.com` refuses requests from web pages. Use a balance file from `voyager snapshot solana ADDRESS`. |
 | Monero | none | An address can't show a balance. Use a balance file from `voyager snapshot monero`. |
 
-The service sees the address, your IP address and what every browser sends with a request, such as the origin of the page and the browser version. A service that is asked about several addresses can tell that they belong together. Voyager sends no cookies and no referrer, follows no redirect, waits at most 10 seconds for each request and reads at most 1 MiB. Accounts on the same network are asked about one after the other.
+The service sees the address, your IP address and what every browser sends with a request, such as the origin of the page and the browser version. A service that is asked about several addresses can tell that they belong together. The four names ending in `publicnode.com` belong to one service. Voyager sends no cookies and no referrer, follows no redirect, waits at most 10 seconds for each request and reads at most 1 MiB. Transactions get 20 seconds and 8 MiB, because this service sends all inputs and outputs of each. Accounts on the same network are asked about one after the other.
 
 One service can't prove that its answer is right. An answer has to pass the shared balance rules, or the check counts as failed. After a failed check the last known balance stays in the totals, because a total that drops looks like lost money. The list calls that balance the last known one, and the lines under the totals count the failed checks and show the age of the oldest balance. The page of the account names the reason only if Voyager knows it: no connection, too many requests, no answer in time or no such NEAR account. The reason isn't saved. Leaving or reloading the page ends its checks, and that doesn't count as a failure.
 
 An answer is ignored if the account was removed in the meantime. If another tab saved a newer balance, that one stays and the page says so. A saved time that is still to come, because the clock of the computer was wrong, doesn't make a balance newer.
+
+The list of transactions is about one address. An amount is what the transaction did to the balance of that address, so change that went to another address of the same wallet counts as sent. Senders and recipients aren't shown, because change would make them misleading, and because lookalike addresses would get onto the page. Days and times are in UTC. Confirmations are counted from the latest block at the time of loading. If older transactions or a refresh can't be loaded, the list stays and the page says so. An answer for an account that is gone or for an older request is ignored.
+
+**Open on blockstream.info** is the only link that leaves the page. It opens a new tab, without a referrer. The service then sees which transaction you look at.
 
 NEAR works with named accounts only, such as `alice.near`. A 64-character account ID can't be told apart from a private key, so it is cleared from the field.
 
@@ -67,7 +80,7 @@ Balance files are read in the browser and aren't uploaded. They contain no addre
 
 ## Headers a host must set
 
-The policy in `index.html` allows scripts and styles from the site itself, requests to the four services above, and no forms, frames or plugins. A page can't set all of its protection itself. Serve it over HTTPS on an origin of its own, because everything on the same origin can read the saved accounts, and send these headers with every file:
+The policy in `index.html` allows scripts and styles from the site itself, requests to the seven services above, and no forms, frames or plugins. A page can't set all of its protection itself. Serve it over HTTPS on an origin of its own, because everything on the same origin can read the saved accounts, and send these headers with every file:
 
 ```
 Content-Security-Policy: frame-ancestors 'none'
@@ -93,14 +106,15 @@ python3 scripts/web-smoke.py
 
 The tests use made-up answers and never the network. One of them compares the services in the page's policy with the ones in the shared code, so changing a provider means changing both. Another compares the classes in the pages with the style sheet.
 
-[The smoke test](../scripts/web-smoke.py) opens the built site in Chrome, with the headers above and made-up accounts. It needs Linux with `google-chrome`, a `chromedriver` of the same version and `openssl`, which GitHub's `ubuntu-24.04` runners have. It adds two accounts with the same name and network, receives with each, gives one of them a balance file and checks the other. A server on the same computer stands in for the provider of Base, and all other names lead nowhere. The test fails if anything is sent before the question is confirmed, if the provider is asked about the wrong address, if any other host is asked, or if the browser reports an error. CI runs it after every build.
+[The smoke test](../scripts/web-smoke.py) opens the built site in Chrome, with the headers above and made-up accounts. It needs Linux with `google-chrome`, a `chromedriver` of the same version and `openssl`, which GitHub's `ubuntu-24.04` runners have. It adds two accounts with the same name and network, tries to add one of them again, receives with each, gives one of them a balance file and checks the other. Then it loads the transactions of a Bitcoin account. A server on the same computer stands in for the providers of Base and Bitcoin, and all other names lead nowhere. The test fails if anything is sent before the question is confirmed, if a provider is asked about the wrong address, if any other host is asked, if a transaction is saved, or if the browser reports an error. CI runs it after every build.
 
 It covers a short path in one browser. After a change to `browser`, the policy or the style sheet, open the built page too, watch the console and the network, and try it with a keyboard and on a phone.
 
 ## Not built
 
-- creating a wallet, signing, sending, transaction history
-- prices for your own accounts, and any coin besides ETH, USDC, BTC, SOL, NEAR and XMR
+- creating a wallet, signing, sending
+- transactions of other networks than Bitcoin, or of several addresses together
+- prices for your own accounts, and any coin besides ETH, USDC, BTC, SOL, NEAR, XMR and POL
 - balances of Solana and Monero without a file
 - encryption of the saved accounts, sync between browsers, export and import
 - working without a connection after the page was closed, installation as an app

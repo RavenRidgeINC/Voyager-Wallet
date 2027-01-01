@@ -60,7 +60,7 @@ pub(crate) fn dated(word: &str, time: u64, now: u64) -> String {
 }
 
 /// It says that something is under way, so there is nothing to press now. It keeps the focus.
-fn asleep(button: String) -> String {
+pub(crate) fn asleep(button: String) -> String {
     button.replacen('>', r#" aria-disabled="true">"#, 1)
 }
 
@@ -621,8 +621,9 @@ impl<D: Disk> App<D> {
             )
         };
         format!(
-            r#"<div class="section-title"><h2>Balance</h2>{}</div>{rows}{state}{why}<div class="foot">{first}{receive}</div>{place}{last}"#,
-            self.eye()
+            r#"<div class="section-title"><h2>Balance</h2>{}</div>{rows}{state}{why}<div class="foot">{first}{receive}</div>{place}{}{last}"#,
+            self.eye(),
+            self.see_activity()
         )
     }
 
@@ -651,7 +652,7 @@ impl<D: Disk> App<D> {
     fn add_hints(&self) -> Vec<(&'static str, String)> {
         let form = &self.add;
         let found = form.found();
-        let picked = form.chain();
+        let (options, chosen) = (self.options(), self.chosen());
         let one = |chain: Chain| {
             format!(
                 r#"<div class="found">{}{}</div>"#,
@@ -686,14 +687,28 @@ impl<D: Disk> App<D> {
             ([], Some(Problem::Unrecognized)) => {
                 wrong("Check the address. It may be mistyped or cut off.")
             }
-            (several, _) => {
-                let choices = several.iter().map(|&chain| {
+            ([first @ .., last], _) if options.iter().all(|(_, saved)| *saved) => {
+                let first: Vec<_> = first.iter().map(|chain| chain.name()).collect();
+                wrong(&format!(
+                    "You already added this address on {} and {}.",
+                    first.join(", "),
+                    last.name()
+                ))
+            }
+            _ => {
+                let choices = options.into_iter().map(|(chain, saved)| {
+                    let (state, more) = if saved {
+                        (" disabled", "<small>Already added</small>")
+                    } else if chosen == Some(chain) {
+                        (" checked", "")
+                    } else {
+                        ("", "")
+                    };
                     format!(
-                        r#"<label><input type="radio" name="chain" data-f="chain" value="{}"{}>{}{}</label>"#,
-                        chain.id(),
-                        if picked == Some(chain) { " checked" } else { "" },
+                        r#"<label>{}<span>{}{more}</span><input type="radio" name="chain" data-f="chain" value="{}"{state}></label>"#,
                         planet(chain, true, ""),
-                        chain.name()
+                        chain.name(),
+                        chain.id()
                     )
                 });
                 format!(

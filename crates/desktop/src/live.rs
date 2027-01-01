@@ -182,7 +182,9 @@ fn render_check(status: CheckStatus<'_>, title: &'static str, hidden: bool, comp
 
 fn sample(chain: Chain) -> &'static str {
     match chain {
-        Chain::Ethereum | Chain::Base => "0x000000000000000000000000000000000000dEaD",
+        Chain::Ethereum | Chain::Base | Chain::Arbitrum | Chain::Optimism | Chain::Polygon => {
+            "0x000000000000000000000000000000000000dEaD"
+        }
         Chain::Bitcoin => "1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa",
         Chain::Solana => "11111111111111111111111111111111",
         Chain::Near => "wrap.near",

@@ -8,12 +8,13 @@ use voyager_core::{Chain, preview};
 use voyager_live::{Error, Reading, lookup};
 
 const HELP: &str = "Voyager read-only CLI
-  voyager snapshot <ethereum|base|bitcoin|solana|near> <public-address>
+  voyager snapshot <network> <public-address>
   voyager snapshot monero
   voyager balances <network> [public-address]
   voyager review <network> <sample-account-id>  (offline JSON from stdin)
   voyager preview <network> <symbol> <demo-amount>
 
+Networks: ethereum, base, arbitrum, optimism, polygon, bitcoin, solana, near, monero.
 Snapshot and balances perform one lookup. Public providers see the address and your IP.
 Monero requires VOYAGER_MONERO_LOGIN_FILE and a local wallet RPC. Preview is offline.
 Arguments may be recorded in shell history. Never supply a private key or recovery phrase.";
@@ -48,16 +49,16 @@ fn run(
         }
         Error::Unavailable => "Balance unavailable. Check the provider and try again later.",
     })?;
-    if command == "balances" && matches!(chain, Chain::Ethereum | Chain::Base) {
+    if command == "balances" && chain.evm().is_some() {
         let block = reading
             .height
             .strip_prefix("Block ")
             .ok_or("Missing block number.")?;
-        let [eth, usdc] = reading.balances.as_slice() else {
+        let [native, usdc] = reading.balances.as_slice() else {
             return Err("Missing EVM balance.".into());
         };
         return Ok(
-            json!({"network":chain.name(),"block":block,"ETH":eth.amount,"USDC":usdc.amount}),
+            json!({"network":chain.name(),"block":block,(native.symbol.as_str()):native.amount,"USDC":usdc.amount}),
         );
     }
     let balances: Vec<_> = reading
@@ -114,18 +115,29 @@ mod tests {
 
     #[test]
     fn evm_balances_preserve_the_original_string_fields() {
-        for (network, name) in [("ethereum", "Ethereum"), ("base", "Base")] {
+        for (network, name, sample, coin, amount, usdc) in [
+            (
+                "ethereum",
+                "Ethereum",
+                Chain::Base,
+                "ETH",
+                "0.00004",
+                "356.4",
+            ),
+            ("base", "Base", Chain::Base, "ETH", "0.00004", "356.4"),
+            ("polygon", "Polygon", Chain::Polygon, "POL", "82", "35.5"),
+        ] {
             let data = run(&["balances", network, "example"], |_, _| {
                 Ok(Reading {
                     height: "Block 9007199254740993".into(),
-                    balances: demo(Chain::Base),
+                    balances: demo(sample),
                     observed_at: 1700000000,
                 })
             })
             .unwrap();
             assert_eq!(
                 data,
-                json!({"network":name,"block":"9007199254740993","ETH":"0.00004","USDC":"356.4"})
+                json!({"network":name,"block":"9007199254740993",coin:amount,"USDC":usdc})
             );
         }
     }

@@ -44,6 +44,10 @@ Circle lists different USDC contracts for Ethereum and Base. The demo distinguis
 
 On December 29, 2026, the original prototype CLI looked up ETH and USDC for the sample address ending in `dEaD` listed in the [README](README.md). The results from PublicNode at Ethereum block 26735413 and Base at block 76750923 were checked against separate JSON-RPC requests to `eth.drpc.org` and `base.drpc.org` at the same block numbers. All four balances matched to the smallest unit. This verified two point-in-time lookups. The provider comparison was a separate check. Running the CLI again selects the latest block. [PublicNode](https://ethereum.publicnode.com/) · [Base](https://docs.base.org/get-started/connect-to-base)
 
+On January 1, 2027, the CLI looked up the same address on Arbitrum at block 538636211, Optimism at block 161601940 and Polygon at block 100064744. Separate requests to `arbitrum.drpc.org`, `optimism.drpc.org` and `polygon.drpc.org` at the same block numbers returned the same six balances to the smallest unit.
+
+On the same day, the [transaction reader](crates/live/src/history.rs) read the whole history of four public Bitcoin addresses from Blockstream, with 9, 22, 27 and 230 confirmed transactions. Each history added up to the balance that Blockstream reports for the address, to the satoshi. Both come from one service, so this checks the reader and not the service.
+
 ## Method and limits
 
 This analysis used official sites, Circle documentation, and source files from the four Git revisions linked above. We read the source without running the upstream applications or installation scripts. Service testing, recovery of real accounts, and an audit of key storage were outside the scope of this review.
