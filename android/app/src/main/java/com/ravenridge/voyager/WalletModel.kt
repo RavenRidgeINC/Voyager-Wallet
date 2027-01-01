@@ -455,12 +455,19 @@ internal class WalletModel(
         }
     }
 
-    fun forgetEverything() = work("Nothing was deleted") {
-        withContext(disk) { store.forget() }
+    fun forgetEverything() = work("Couldn’t finish deleting saved accounts") {
+        val keyRemoved = withContext(disk) { store.forget() }
         accounts = emptyList()
         unreadable = false
         dismiss()
         home()
+        if (!keyRemoved) {
+            show(Sheet.FORGET)
+            warn(Problem(
+                "Saved accounts deleted",
+                "Voyager couldn’t remove the encryption key. Close this message and try again, or clear the app’s storage in Android settings.",
+            ))
+        }
     }
 
     /** A message that another file may help stays open behind the system's file picker. */

@@ -73,6 +73,16 @@ class AccountStoreTest {
         assertFalse(file.exists())
     }
 
+    @Test
+    fun emptyLegacyListMigratesAndStartsNumberingAtOne() {
+        file.writeText("""{"version":1,"accounts":[]}""")
+        assertTrue(store.read().isEmpty())
+        assertFalse(file.exists())
+        assertTrue(sealedFile.exists())
+        assertTrue(store.read().isEmpty())
+        assertEquals(1, store.change { listOf(Account("a", "Main", Network.MONERO)) }.single().number)
+    }
+
     @Before
     fun begin() {
         file = File(RuntimeEnvironment.getApplication().noBackupFilesDir.apply { mkdirs() }, "accounts.json")
@@ -103,7 +113,7 @@ class AccountStoreTest {
         fun last(number: String) = """{"version":1,"last_number":$number,"accounts":[${account("a", ""","number":2""")}]}"""
         val wrong = listOf("0", "-1", "1.5", "\"1\"", "null", "2147483648", "2").map {
             """{"version":1,"accounts":[${account("a", ""","number":2""")},${account("b", ""","number":$it""")}]}"""
-        } + last("1") + last("\"2\"")
+        } + last("0") + last("1") + last("\"2\"")
         for (text in wrong) {
             file.writeText(text)
             assertThrows(text, WalletException::class.java) { store.read() }
@@ -118,12 +128,16 @@ class AccountStoreTest {
 /** Robolectric has no Android Keystore. Only test sources can supply this in-memory key. */
 internal class TestAccountKeys : AccountKeys {
     var unavailable = false
+    var deletionUnavailable = false
     private var key: SecretKey? = null
     override fun existing() = key
     override fun create(): SecretKey {
         if (unavailable) throw ProviderException("Test provider unavailable")
         return KeyGenerator.getInstance("AES").apply { init(256) }.generateKey().also { key = it }
     }
-    override fun delete() { key = null }
+    override fun delete() {
+        if (deletionUnavailable) throw ProviderException("Test provider unavailable")
+        key = null
+    }
     fun savedText(legacy: File) = String(AccountProtection(this).open(File(legacy.parentFile, "accounts.v2").readBytes()))
 }

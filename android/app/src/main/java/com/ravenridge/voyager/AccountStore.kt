@@ -92,15 +92,21 @@ internal class AccountStore(private val legacy: File, keys: AccountKeys) {
         Files.deleteIfExists(legacy.toPath())
     }
 
-    fun forget() {
+    /** Returns whether the encryption key was also removed after deleting the account files. */
+    fun forget(): Boolean {
         try {
-            removeLegacy()
             Files.deleteIfExists(File(file.path + ".new").toPath())
+            removeLegacy()
             Files.deleteIfExists(file.toPath())
-            protection.forget()
             syncFolder()
         } catch (_: IOException) {
-            throw WalletException("Voyager couldn’t delete your accounts. Try again, or clear the app’s storage in Android settings.")
+            throw WalletException("Voyager couldn’t finish deleting your accounts. Try again, or clear the app’s storage in Android settings.")
+        }
+        return try {
+            protection.forget()
+            true
+        } catch (_: IOException) {
+            false
         }
     }
 
@@ -155,7 +161,11 @@ private fun parse(text: String): Saved {
     val numbers = accounts.map { it.number }.filter { it > 0 }
     require(numbers.distinct().size == numbers.size)
     val highest = numbers.maxOrNull() ?: 0
-    val last = if (document.has("last_number")) document.getNumber("last_number") else highest
+    val last = if (document.has("last_number")) {
+        document.get("last_number") as? Int ?: throw JSONException("Invalid account file")
+    } else {
+        highest
+    }
     require(last >= highest)
     return Saved(accounts, last)
 }
