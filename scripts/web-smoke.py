@@ -1,4 +1,4 @@
-"""Opens the built web app in Chrome with synthetic accounts and a fake provider. Nothing leaves this computer."""
+"""Opens the built web app in Chrome with synthetic accounts and fake providers. Nothing leaves this computer."""
 import base64
 from contextlib import contextmanager
 import hashlib
@@ -18,11 +18,13 @@ from urllib.parse import urlsplit
 
 ROOT = Path(__file__).resolve().parents[1]
 SITE = "voyager.test"
-PROVIDER = "mainnet.base.org"
+PROVIDER, EXPLORER = "mainnet.base.org", "blockstream.info"
 FIRST, SECOND = "0x" + "1a" * 20, "0x" + "2b" * 20
+SAVINGS = "bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4"  # the example in BIP 173
+TRANSACTION = "3c" * 32
 CONTROL = "\ue009"  # the key, in WebDriver's alphabet
 LIMIT = 10
-ASKED = []  # what reached the fake provider
+ASKED = []  # what reached the fake providers
 
 
 def require(condition, message):
@@ -45,7 +47,7 @@ def headers():
 
 
 class Server(http.server.SimpleHTTPRequestHandler):
-    """The site and the provider. The browser reaches both under their own names."""
+    """The site and the providers. The browser reaches each under its own name."""
     protocol_version = "HTTP/1.1"
     extensions_map = {**http.server.SimpleHTTPRequestHandler.extensions_map,
                       ".js": "text/javascript", ".wasm": "application/wasm"}
@@ -74,6 +76,17 @@ class Server(http.server.SimpleHTTPRequestHandler):
     def do_OPTIONS(self):
         self.answer()
 
+    def do_GET(self):
+        if self.headers["Host"] != EXPLORER:
+            return super().do_GET()
+        ASKED.append((EXPLORER, self.path))
+        if self.path.endswith("/height"):
+            return self.answer(b"100")
+        coin = {"scriptpubkey_address": SAVINGS, "value": 5 * 10**7}
+        self.answer(json.dumps([{
+            "txid": TRANSACTION, "fee": 1000, "vin": [{"is_coinbase": False, "prevout": {"value": 5 * 10**7 + 1000}}],
+            "vout": [coin], "status": {"confirmed": True, "block_height": 99, "block_time": 1_700_000_000}}]).encode())
+
     def do_POST(self):
         body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
         ASKED.append((self.headers["Host"], body["method"], body["params"]))
@@ -85,11 +98,11 @@ class Server(http.server.SimpleHTTPRequestHandler):
 
 @contextmanager
 def server(work):
-    """Runs both with a throwaway certificate. Gives the port and the only key the browser may accept."""
+    """Runs all with a throwaway certificate. Gives the port and the only key the browser may accept."""
     pem = work / "server.pem"
     subprocess.run(["openssl", "req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:P-256",
                     "-nodes", "-days", "1", "-subj", "/CN=Voyager test", "-addext",
-                    f"subjectAltName=DNS:{SITE},DNS:{PROVIDER}", "-keyout", pem, "-out", pem],
+                    f"subjectAltName=DNS:{SITE},DNS:{PROVIDER},DNS:{EXPLORER}", "-keyout", pem, "-out", pem],
                    check=True, capture_output=True)
     key = subprocess.run(["openssl", "pkey", "-in", pem, "-pubout", "-outform", "DER"],
                          check=True, capture_output=True).stdout
@@ -198,7 +211,7 @@ def browser(work, port, key):
     arguments = ["--headless", "--window-size=1000,900", "--force-prefers-reduced-motion",
                  f"--ignore-certificate-errors-spki-list={key}",
                  f"--host-resolver-rules=MAP {SITE} 127.0.0.1:{port},"
-                 f"MAP {PROVIDER} 127.0.0.1:{port},MAP * ~NOTFOUND"]
+                 f"MAP {PROVIDER} 127.0.0.1:{port},MAP {EXPLORER} 127.0.0.1:{port},MAP * ~NOTFOUND"]
     if os.geteuid() == 0:
         arguments.append("--no-sandbox")  # Chrome refuses to start as root with it, as in a container.
     env = {"HOME": str(work), "TMPDIR": str(work), "PATH": os.environ["PATH"], "LANG": "C.UTF-8"}
@@ -283,6 +296,34 @@ def check(page, work):
     hosts = page.hosts()
     require(hosts == {PROVIDER}, f"The check asked {hosts}")
     print("PASS a check asks one provider about one account, after the confirmation")
+
+    ASKED.clear()
+    page.use("Add account")
+    page.type("Public address", SAVINGS)
+    page.type("Account name Optional", "Savings")
+    page.use("Add account")
+    savings = "Savings, Bitcoin, bc1qw508…f3t4"
+    page.use(f"Open {savings}")
+    page.use("Show transactions")
+    page.sees(EXPLORER)
+    hosts = page.hosts()
+    require(not hosts and not ASKED, f"Before the confirmation the page asked {hosts}: {ASKED}")
+    page.use(f"Show transactions of {savings}")
+    page.sees("+0.5 BTC")
+    api = f"/api/address/{SAVINGS}/txs"
+    require(ASKED == [(EXPLORER, "/api/blocks/tip/height"), (EXPLORER, api)], f"The list asked {ASKED}")
+    saved = page.call("POST", "/execute/sync", script="return JSON.stringify(localStorage)", args=[])
+    require(SAVINGS in saved and TRANSACTION[:16] not in saved, f"The browser keeps {saved}")
+    page.call("POST", page.find("main .tx")[0] + "/click")
+    page.sees("Confirmations when loaded\n2")
+    link = page.find("dialog a")[0]
+    link = [page.call("GET", f"{link}/attribute/{name}") for name in ("href", "target", "rel")]
+    require(link == [f"https://{EXPLORER}/tx/{TRANSACTION}", "_blank", "noopener noreferrer"],
+            f"The link to the transaction is {link}")
+    page.use("Close")
+    hosts = page.hosts()
+    require(hosts == {EXPLORER}, f"The list asked {hosts}")
+    print("PASS transactions come from one provider, after the confirmation, and aren't saved")
 
     errors = [entry["message"] for entry in page.log("browser") if entry["level"] == "SEVERE"]
     require(not errors, "Errors in the console:\n" + "\n".join(errors))

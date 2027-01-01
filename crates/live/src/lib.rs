@@ -1,4 +1,5 @@
-//! One-shot, read-only balance requests. The renderer decides when the user consents.
+//! One-shot, read-only requests. The renderer decides when the user consents.
+mod history;
 #[cfg(not(target_arch = "wasm32"))]
 mod monero;
 #[cfg(not(target_arch = "wasm32"))]
@@ -7,6 +8,7 @@ mod public;
 #[cfg(not(target_arch = "wasm32"))]
 mod transport;
 
+pub use history::{History, Kind, Transaction, history_public};
 #[cfg(not(target_arch = "wasm32"))]
 pub use native::lookup;
 pub use serde_json::Value;

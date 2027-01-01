@@ -60,7 +60,7 @@ pub(crate) fn dated(word: &str, time: u64, now: u64) -> String {
 }
 
 /// It says that something is under way, so there is nothing to press now. It keeps the focus.
-fn asleep(button: String) -> String {
+pub(crate) fn asleep(button: String) -> String {
     button.replacen('>', r#" aria-disabled="true">"#, 1)
 }
 
@@ -621,8 +621,9 @@ impl<D: Disk> App<D> {
             )
         };
         format!(
-            r#"<div class="section-title"><h2>Balance</h2>{}</div>{rows}{state}{why}<div class="foot">{first}{receive}</div>{place}{last}"#,
-            self.eye()
+            r#"<div class="section-title"><h2>Balance</h2>{}</div>{rows}{state}{why}<div class="foot">{first}{receive}</div>{place}{}{last}"#,
+            self.eye(),
+            self.see_activity()
         )
     }
 

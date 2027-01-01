@@ -10,7 +10,7 @@ Voyager shows balances from several networks in one place, with read-only access
 
 ## Web app
 
-The [web app](docs/web.md) is Rust compiled to WebAssembly. It works from phone to desktop width. Add public addresses, check their balances, show an address as a QR code, or try the offline sample wallet with its fee calculator and fake address warning.
+The [web app](docs/web.md) is Rust compiled to WebAssembly. It works from phone to desktop width. Add public addresses, check their balances, see the transactions of a Bitcoin address, show an address as a QR code, or try the offline sample wallet with its fee calculator and fake address warning.
 
 ```sh
 rustup target add wasm32-unknown-unknown

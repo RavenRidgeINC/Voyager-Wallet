@@ -2,6 +2,7 @@
 //!
 //! `App` holds the state and answers events with `Effect`s. The pages are strings of HTML.
 //! `browser` applies both to the document. It is the only part that sees the DOM, the network or storage.
+pub mod activity;
 pub mod app;
 pub mod change;
 pub mod holdings;

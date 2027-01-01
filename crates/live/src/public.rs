@@ -155,7 +155,7 @@ async fn read_solana(
     ))
 }
 
-fn unsigned(value: &Value) -> Result<u64, Error> {
+pub(crate) fn unsigned(value: &Value) -> Result<u64, Error> {
     value.as_u64().ok_or(Error::Unavailable)
 }
 

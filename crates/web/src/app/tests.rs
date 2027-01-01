@@ -17,6 +17,7 @@ const PHRASE: &str =
 /// Its first 43 letters without spaces are a Solana address.
 const DISGUISED: &str =
     "abstract business consider champion daughter mountain attitude between cat dog art egg";
+const COPIED: [&str; 2] = ["Address copied", "Select the address to copy it"];
 const KEY: &str = "0x4c0883a69102937d6231471b5dbb6204fe5129617082792ae468d01a3f362318";
 
 fn open(disk: &Memory) -> App<Memory> {
@@ -1195,7 +1196,7 @@ fn receive_leads_to_the_chosen_one_of_two_accounts_with_one_name() {
         assert!(sheet(&app).contains(&addr(address)));
         assert_eq!(
             press_named(&mut app, &format!("Copy address for {name}")),
-            [Effect::Copy(address.into())]
+            [Effect::Copy(address.into(), COPIED)]
         );
     }
 }
@@ -1444,13 +1445,13 @@ fn hiding_is_saved_and_the_sample_wallet_hides_on_its_own() {
 #[test]
 fn copying_takes_the_whole_address_of_that_account() {
     let mut app = with(&[("Main", Chain::Ethereum, EVM)]);
-    assert_eq!(app.act("copy", "1"), [Effect::Copy(EVM.into())]);
+    assert_eq!(app.act("copy", "1"), [Effect::Copy(EVM.into(), COPIED)]);
     for id in ["2", "0", "", "main"] {
         assert!(app.act("copy", id).is_empty(), "{id}");
     }
     app.visit(Route::Sample);
     let sample = app.act("copy", "3");
-    assert!(matches!(&sample[..], [Effect::Copy(address)] if address.starts_with("bc1q")));
+    assert!(matches!(&sample[..], [Effect::Copy(address, _)] if address.starts_with("bc1q")));
     // Monero has no address here.
     assert!(app.act("copy", "6").is_empty());
 }

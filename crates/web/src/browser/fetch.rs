@@ -1,4 +1,4 @@
-//! The only code that sends anything. It asks one provider, without cookies, and reads at most 1 MiB.
+//! The only code that sends anything. It asks one provider, without cookies, and reads only so much of the answer.
 use js_sys::{Reflect, Uint8Array};
 use std::cell::Cell;
 use std::rc::Rc;
@@ -13,14 +13,19 @@ use web_sys::{
 
 use crate::reason::Reason;
 
-const LIMIT: usize = 1 << 20;
-const TIMEOUT_MS: i32 = 10_000;
+/// How many bytes of an answer are read, and for how many milliseconds.
+pub type Limits = (usize, i32);
+
+pub const BALANCE: Limits = (1 << 20, 10_000);
+/// Transactions come with all their inputs and outputs.
+pub const HISTORY: Limits = (8 << 20, 20_000);
 
 pub async fn request(
     chain: Chain,
     url: &str,
     body: Option<Value>,
     abort: &AbortController,
+    (bytes, ms): Limits,
 ) -> Result<Value, Reason> {
     // The page's policy allows only the providers as well. This keeps a mistake here from reaching another one.
     let home = format!("https://{}", chain.provider());
@@ -37,9 +42,9 @@ pub async fn request(
     });
     let timer = window.set_timeout_with_callback_and_timeout_and_arguments_0(
         expired.as_ref().unchecked_ref(),
-        TIMEOUT_MS,
+        ms,
     )?;
-    let answer = send(&window, url, body, abort).await;
+    let answer = send(&window, url, body, abort, bytes).await;
     window.clear_timeout_with_handle(timer);
     let answer = answer.map_err(|why| {
         if !window.navigator().on_line() {
@@ -65,6 +70,7 @@ async fn send(
     url: &str,
     body: Option<Value>,
     abort: &AbortController,
+    limit: usize,
 ) -> Result<Vec<u8>, Reason> {
     let options = RequestInit::new();
     options.set_mode(RequestMode::Cors);
@@ -95,7 +101,7 @@ async fn send(
             return Ok(data);
         }
         let part: Uint8Array = Reflect::get(&part, &"value".into())?.dyn_into()?;
-        if data.len() + part.length() as usize > LIMIT {
+        if data.len() + part.length() as usize > limit {
             abort.abort();
             return Err(Reason::Unknown);
         }

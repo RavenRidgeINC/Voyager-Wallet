@@ -175,6 +175,22 @@ impl<D: Disk> App<D> {
                     ask(&(place(&who) + &note(&text)), go),
                 )
             }
+            Sheet::Activity => {
+                let (account, who, text) = self.ask_activity()?;
+                let which = if who.twin() {
+                    place(&who)
+                } else {
+                    String::new()
+                };
+                let label = format!("Show transactions of {who}");
+                about = format!("{label}?");
+                let go = named(&label, "activity", "", "btn", "Show transactions");
+                (
+                    format!("Show transactions of {}?", esc(&account.name)),
+                    ask(&(which + &note(&text)), go),
+                )
+            }
+            Sheet::Transaction => self.see_transaction()?,
             Sheet::Forget => {
                 let text = "This removes all accounts and their balances from this browser. Your money stays where it is. To see it again, you have to add the accounts again.";
                 let go = button("forget", "", "btn red", "Forget everything");
