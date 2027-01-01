@@ -74,7 +74,6 @@ internal fun PanelSheet(model: WalletModel, panel: Panel, openFile: (String) -> 
     }
 }
 
-/** Something did not work and nothing was changed. */
 @Composable
 private fun ProblemSheet(model: WalletModel, panel: Panel, problem: Problem, openFile: (String) -> Unit) =
     BottomSheet(model, panel, problem.title) {

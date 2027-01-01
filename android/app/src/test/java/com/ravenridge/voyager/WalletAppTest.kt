@@ -11,10 +11,12 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.isNotEnabled
 import androidx.compose.ui.test.isSelected
@@ -26,6 +28,9 @@ import androidx.compose.ui.test.performClick
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -154,6 +159,28 @@ class WalletAppTest {
         launch()
         see("Add your first account")
         see("Add account")
+    }
+
+    @Test
+    fun forgetReportsKeyCleanupFailureAndCanRetry() {
+        launch(account("a1", "ethereum", ones))
+        activity.keys.deletionUnavailable = true
+        tap("Forget everything")
+        val dialog = hasAnyAncestor(isDialog())
+        val confirm = dialog and hasClickAction() and hasText("Forget everything")
+        see(confirm)
+        screen.onNode(confirm).performClick()
+        see("Saved accounts deleted")
+        assertFalse(file.exists())
+        assertFalse(File(file.parentFile, "accounts.v2").exists())
+        assertNotNull(activity.keys.existing())
+
+        activity.keys.deletionUnavailable = false
+        screen.onNode(dialog and hasContentDescription("Close")).performClick()
+        see(confirm)
+        screen.onNode(confirm).performClick()
+        see("Add your first account")
+        assertNull(activity.keys.existing())
     }
 
     @Test
