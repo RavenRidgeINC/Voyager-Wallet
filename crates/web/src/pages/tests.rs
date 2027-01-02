@@ -1,13 +1,16 @@
 use super::*;
 use crate::activity::tests::load_examples;
 use crate::app::Effect;
-use crate::app::tests::{check, with};
+use crate::app::tests::{check, online, with};
 use crate::store::tests::{BASE, BTC, EVM, Memory, SOL, add, balance, reading};
 use crate::store::{Change, Reading};
 
 const NASTY: &str = r#"<img src=x onerror='"'>"#;
 const FILE: &str = r#"{"version":1,"chain":"ethereum","observed_at":1600000000,"balances":[{"symbol":"ETH","amount":"44.125"},{"symbol":"USDC","amount":"77.5"}]}"#;
-const SHEETS: [&str; 14] = [
+const SHEETS: [&str; 17] = [
+    "wallets",
+    "wallet",
+    "remove-wallet",
     "accounts",
     "networks",
     "receive",
@@ -57,6 +60,7 @@ pub(crate) fn example(first: &str) -> App<Memory> {
     }
     commit(Change::Fail(3, Some(BTC.into())));
     commit(Change::Add {
+        wallet: 1,
         name: "Cold".into(),
         chain: Chain::Monero,
         address: None,
@@ -80,7 +84,13 @@ fn lengthen(app: &mut App<Memory>) {
 
 /// Everything the app can show about these accounts: pages, sheets and the texts around fields.
 fn everything(app: &mut App<Memory>) -> Vec<String> {
-    let mut routes = vec![Route::Home, Route::Add, Route::Sample, Route::Send];
+    let mut routes = vec![
+        Route::Home,
+        Route::Add,
+        Route::NewWallet,
+        Route::Sample,
+        Route::Send,
+    ];
     routes.extend((1..=7).flat_map(|id| [Route::Account(id), Route::SampleAccount(id)]));
     // Send shows its amounts, so visiting it turns them on again.
     let hidden = app.sample_hidden;
@@ -180,8 +190,16 @@ fn everything_is_well_formed_and_every_control_does_something() {
     // Nobody asked for the transactions of this one yet.
     let new = add("New", Chain::Bitcoin, "1BvBMSEYstWetqTFn5Au4m4GFg7xJaNVN2");
     app.vault.commit(new).unwrap();
+    // A second wallet, so that the first one can be removed.
+    let second = Change::NewWallet {
+        name: "Second".into(),
+        online: false,
+    };
+    app.vault.commit(second).unwrap();
     let mut html = everything(&mut app);
     html.push(shell().into());
+    let first_visit = App::new(Memory::default(), 1);
+    html.push(first_visit.page());
     let known = [
         "back",
         "go",
@@ -214,6 +232,8 @@ fn everything_is_well_formed_and_every_control_does_something() {
         "fill",
         "max",
         "done",
+        "wallet",
+        "remove-wallet",
     ];
     let mut used = std::collections::BTreeSet::new();
     for tag in html.iter().flat_map(|html| tags(html)) {
@@ -303,6 +323,7 @@ fn buttons_with_the_same_name_do_the_same() {
     let mut app = example("Savings");
     let cold = app.account(6).unwrap();
     let cold = Change::Add {
+        wallet: 1,
         name: cold.name.clone(),
         chain: cold.chain,
         address: None,
@@ -378,7 +399,10 @@ fn names_from_people_stay_text_everywhere() {
     app.input("amount", NASTY, true);
     all.push(app.page());
     all.extend(app.hints().into_iter().map(|(_, html)| html));
-    all.push(explain(&Refused::Duplicate(NASTY.into())));
+    all.push(explain(&Refused::Duplicate(
+        NASTY.into(),
+        Some(NASTY.into()),
+    )));
     let mut shown = 0;
     for html in all {
         assert!(!html.contains("<img") && !html.contains('\''), "{html}");
@@ -746,6 +770,8 @@ fn the_style_sheet_and_the_pages_know_the_same_classes() {
     let started = check(&mut app, 1);
     app.waiting(&started);
     app.visit(Route::Home);
+    html += &app.page();
+    app.vault.commit(online(1, false)).unwrap();
     html += &app.page();
     html += include_str!("../../static/index.html");
     let used: std::collections::BTreeSet<_> = html

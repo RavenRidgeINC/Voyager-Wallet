@@ -100,7 +100,8 @@ impl<D: Disk> App<D> {
     /// The answer to the question is yes.
     pub(crate) fn agree(&mut self) -> Vec<Effect> {
         self.sheet = None;
-        let account = self.listed();
+        self.vault.reload();
+        let account = self.listed().filter(|_| self.online());
         let account = account.and_then(|account| Some((account.id, account.address.clone()?)));
         let mut effects = vec![Effect::Draw];
         if let Some((id, address)) = account {
@@ -116,6 +117,11 @@ impl<D: Disk> App<D> {
 
     /// Asks for the newest transactions or for the next older ones, one page at a time.
     pub(crate) fn load(&mut self, older: bool) -> Vec<Effect> {
+        // Another tab may have switched the wallet to offline.
+        self.vault.reload();
+        if !self.online() {
+            return Vec::new();
+        }
         let Some((account, Some(activity))) = self.activity() else {
             return Vec::new();
         };
@@ -149,14 +155,18 @@ impl<D: Disk> App<D> {
         if let Some(activity) = self.activities.get_mut(&load.job.id) {
             activity.load = Some((load.clone(), true));
         }
+        if !self.here_in_wallet(load.job.id) {
+            return Vec::new();
+        }
         let said = format!("Loading transactions of {}", self.name(load.job.id));
         vec![Effect::Progress, Effect::Say(said)]
     }
 
     pub fn loaded(&mut self, load: &Load, answer: Result<History, Reason>) -> Vec<Effect> {
         if !self.wanted(&load.job) {
-            return Vec::new();
+            return self.dropped();
         }
+        let shown = self.here_in_wallet(load.job.id);
         let (name, now) = (self.name(load.job.id).to_owned(), self.now);
         let Some(activity) = self.activities.get_mut(&load.job.id) else {
             return Vec::new();
@@ -189,6 +199,9 @@ impl<D: Disk> App<D> {
             }
             Err(_) => format!("We couldn’t load transactions of {name}"),
         };
+        if !shown {
+            return vec![Effect::Progress];
+        }
         // The button that asked is gone or far below now, so the focus goes on to what it brought.
         let asked = if older && activity.failed.is_none() {
             r#"[data-act="older"]"#
@@ -299,6 +312,10 @@ impl<D: Disk> App<D> {
         let provider = account.chain.provider();
         let foot = |button: String| format!(r#"<div class="foot">{button}</div>"#);
         let show = |label: &str| button("sheet", "activity", "btn alt", label);
+        if !self.online() {
+            let text = note("This wallet is offline, so transactions can’t be loaded.");
+            return format!("<h2>Activity</h2>{text}");
+        }
         let Some(activity) = activity else {
             return format!("<h2>Activity</h2>{}", foot(show("Show transactions")));
         };
@@ -371,7 +388,7 @@ impl<D: Disk> App<D> {
 
     /// The question before the first request: who it is about, and its text.
     pub(crate) fn ask_activity(&self) -> Option<(&Account, Identity, String)> {
-        let account = self.listed()?;
+        let account = self.listed().filter(|_| self.online())?;
         let text = format!(
             "Voyager asks {} for the transactions of this address. They see the public address and your IP address, now and when you load older ones or refresh.",
             account.chain.provider()

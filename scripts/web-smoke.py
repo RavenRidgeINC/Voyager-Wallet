@@ -229,10 +229,25 @@ def browser(work, port, key):
             process.terminate()
 
 
+def choose(page, online):
+    """Picks one of the two choices on the page or in the sheet that is on top."""
+    value = "yes" if online else "no"
+    radio = page.wait("The choice", lambda: page.find(f"{page.top()} input[value={value}]"))[0]
+    page.call("POST", radio + "/click")
+
+
 def check(page, work):
     page.call("POST", "/url", url=f"https://{SITE}/")
+    page.sees("Set up your wallet")
+    require(page.find("main input[value=no]:checked"), "Offline isn't chosen already")
+    choose(page, True)
+    page.sees("What leaves your device")
+    page.sees(PROVIDER)
+    page.sees(EXPLORER)
+    choose(page, False)
+    page.use("Continue")
     page.sees("Add your first account")
-    print("PASS the built page starts under its policy")
+    print("PASS the built page starts under its policy, and offline is chosen at first")
 
     for count, address in enumerate((FIRST, SECOND), 1):
         page.use("Add account")
@@ -279,10 +294,25 @@ def check(page, work):
     require("Not checked yet" in page.row(FIRST), "The balance file changed the other account")
     print("PASS a balance file changes only the chosen account")
 
+    page.sees("This wallet is offline")
+    buttons = page.text("main button")
+    require("Check balance" not in buttons and "Check all" not in buttons, f"Offline, the list offers {buttons}")
+    page.use(f"Open {account(FIRST)}")
+    page.sees("This wallet is offline")
+    require("Check balance" not in page.text("main button"), "An offline wallet offers a check")
+    page.use("Back")
+    hosts = page.hosts()
+    require(hosts == {SITE} and not ASKED, f"An offline wallet asked {hosts}: {ASKED}")
+    page.use("Wallet settings")
+    choose(page, True)
+    page.sees("What leaves your device")
+    page.use("Save")
+    print("PASS an offline wallet asks nobody, and going online says what leaves the device")
+
     page.use(f"Check balance for {account(FIRST)}")
     page.sees(PROVIDER)
     hosts = page.hosts()
-    require(hosts == {SITE} and not ASKED, f"Before the confirmation the page asked {hosts}: {ASKED}")
+    require(not hosts and not ASKED, f"Before the confirmation the page asked {hosts}: {ASKED}")
     page.use(f"Check balance for {account(FIRST)}")
     page.sees("0.5 ETH")
     methods = ["eth_chainId", "eth_blockNumber", "eth_getBalance", "eth_call"]
@@ -324,6 +354,29 @@ def check(page, work):
     hosts = page.hosts()
     require(hosts == {EXPLORER}, f"The list asked {hosts}")
     print("PASS transactions come from one provider, after the confirmation, and aren't saved")
+
+    ASKED.clear()
+    page.use("Back")
+    page.use("My wallet, Online, switch wallet")
+    page.use("New wallet")
+    page.sees("New wallet")
+    page.use("Add wallet")
+    page.sees("Add your first account")
+    require("Savings" not in page.text("main"), "A new wallet shows accounts of another one")
+    page.use("Wallet 2, Offline, switch wallet")
+    page.sees("3 accounts · Online")
+    page.use("My wallet 3 accounts · Online")
+    page.use("My wallet, Online, switch wallet")
+    page.use("Wallet settings")
+    choose(page, False)
+    page.use("Save")
+    page.use(f"Open {savings}")
+    page.sees("This wallet is offline")
+    saved = page.call("POST", "/execute/sync", script="return localStorage.getItem('voyager-wallet-1')", args=[])
+    require(saved.startswith('{"version":2,') and saved.count('"online":false') == 2, f"The browser keeps {saved}")
+    hosts = page.hosts()
+    require(not hosts and not ASKED, f"After going offline the page asked {hosts}: {ASKED}")
+    print("PASS wallets are kept apart, and one that went offline asks nobody")
 
     errors = [entry["message"] for entry in page.log("browser") if entry["level"] == "SEVERE"]
     require(not errors, "Errors in the console:\n" + "\n".join(errors))

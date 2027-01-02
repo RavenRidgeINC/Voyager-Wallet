@@ -8,8 +8,8 @@ use crate::identity::Identity;
 use crate::route::Route;
 use crate::store::{Account, Disk, Refused, Source, Trouble, checkable, in_future};
 use crate::text::{
-    HIDDEN, Icon, LOGO, addr, button, coin, coins, date, dollars, esc, icon, named, note, planet,
-    since, symbols, token, worth, wrong,
+    HIDDEN, Icon, LOGO, addr, button, coin, coins, date, dollars, esc, icon, line, named, note,
+    planet, since, symbols, token, worth, wrong,
 };
 
 pub(crate) const SECRET: &str = r#"<p class="note fail">Cleared a possible recovery phrase or private key. Voyager only needs a public address.</p>"#;
@@ -92,11 +92,19 @@ impl<D: Disk> App<D> {
     pub fn page(&self) -> String {
         let route = self.route;
         let unreadable = !route.sample() && self.vault.trouble == Some(Trouble::Unreadable);
+        let setup = self.needs_setup();
+        let empty = route.top() && self.accounts().is_empty();
         let (lead, body) = match (route, self.here()) {
             _ if unreadable => (String::new(), unread()),
-            (Route::Home | Route::Sample, _) if self.accounts().is_empty() => {
-                (String::new(), first())
-            }
+            _ if setup => ("<h1>Set up your wallet</h1>".into(), self.see_setup(false)),
+            (Route::NewWallet, _) => (
+                format!("{}<h1>New wallet</h1>", back("Back")),
+                self.see_setup(true),
+            ),
+            (Route::Home | Route::Sample, _) if empty => (
+                format!(r#"<div class="lab wl">{}</div>"#, self.picker()),
+                first(self.online()),
+            ),
             (Route::Home | Route::Sample, _) => (self.totals(), self.table()),
             (_, Some(account)) => (self.who(account), self.see_account(account)),
             (Route::Account(_) | Route::SampleAccount(_), None) => (String::new(), gone()),
@@ -107,7 +115,7 @@ impl<D: Disk> App<D> {
             (Route::Send, _) => (sample_lead("Send"), self.see_send()),
             (Route::Review, _) => (sample_lead("Review"), self.see_review()),
         };
-        let sky = if route.top() && !lead.is_empty() {
+        let sky = if route.top() && !lead.is_empty() && !empty && !setup {
             format!(
                 r#"<div class="sky">{ORBITS}{}</div>"#,
                 planet(Chain::Near, true, "hero")
@@ -120,7 +128,7 @@ impl<D: Disk> App<D> {
             (_, Some(_)) => format!(r#"<div class="lead accounthead">{lead}</div>"#),
             _ => format!(r#"<div class="lead">{lead}</div>"#),
         };
-        let page = if route.top() { "" } else { " page" };
+        let page = if route.top() && !setup { "" } else { " page" };
         format!(
             r#"<header><div class="bg">{sky}{CUTS}</div><div class="bar"><div class="logo">{LOGO}Voyager Wallet</div></div>{lead}</header><section><div class="in{page}">{}{body}</div></section>"#,
             self.trouble()
@@ -135,6 +143,16 @@ impl<D: Disk> App<D> {
             Route::Send => self.send_hints(),
             _ => Vec::new(),
         };
+        let setting = self.sheet == Some(Sheet::Wallet);
+        if setting || self.route == Route::NewWallet || self.needs_setup() {
+            let facts = if self.wallet.online {
+                leaves()
+            } else {
+                String::new()
+            };
+            hints.push(("online", facts));
+            hints.push(("wallet", self.hint("wallet", wrong(&self.wallet.error))));
+        }
         if self.sheet == Some(Sheet::Rename) {
             hints.push(("rename", self.hint("rename", wrong(&self.rename.error))));
         }
@@ -161,7 +179,11 @@ impl<D: Disk> App<D> {
                 String::new(),
             ),
             Some(Trouble::Unsaved) => (
-                "This browser didn’t save your last change. It’s gone when you close or reload this page.",
+                if self.vault.held_back {
+                    "This browser didn’t save your last change. A wallet stays offline until going online is saved."
+                } else {
+                    "This browser didn’t save your last change. It’s gone when you close or reload this page."
+                },
                 button("save", "", "txt", "Save again"),
             ),
             Some(Trouble::Unreadable) | None => return String::new(),
@@ -252,7 +274,8 @@ impl<D: Disk> App<D> {
         };
         let receive = self.receivers().next().is_some();
         format!(
-            r#"<div class="lab">Total by coin{}</div><h1 class="tot" tabindex="-1">{}</h1>{above}<small><span>{last}</span>{all}</small><div class="acts">{}{}{}</div>"#,
+            r#"<div class="lab wl">{}{}</div><h1 class="tot" tabindex="-1"><span class="sr">Total by coin: </span>{}</h1>{above}<small><span>{last}</span>{all}</small><div class="acts">{}{}{}</div>"#,
+            self.picker(),
             self.eye(),
             lines.concat(),
             if receive {
@@ -262,6 +285,87 @@ impl<D: Disk> App<D> {
             },
             act("go", "#/add", Icon::Add, "Add account", !receive),
             act("sheet", "file", Icon::File, "Balance file", false)
+        )
+    }
+
+    /// The name of the open wallet, which opens the list of wallets.
+    fn picker(&self) -> String {
+        let Some(wallet) = self.opened() else {
+            return String::new();
+        };
+        let (name, state) = (&wallet.name, state(wallet.online));
+        let body = format!(
+            r#"<b>{}{}</b><span class="state">{state}</span>"#,
+            esc(name),
+            icon(Icon::Down)
+        );
+        let label = format!("{name}, {state}, switch wallet");
+        let pick = named(&label, "sheet", "wallets", "pick", &body);
+        pick.replacen('>', r#" aria-haspopup="dialog">"#, 1)
+    }
+
+    /// Why an offline wallet has no button to check, and where to change that.
+    fn offline_note(&self) -> String {
+        let checkable = self.accounts().iter().any(Account::checkable);
+        if self.route.sample() || self.online() || !checkable {
+            return String::new();
+        }
+        format!(
+            r#"<div class="offline">{}{}</div>"#,
+            note("This wallet is offline."),
+            button("sheet", "wallet", "txt", "Wallet settings")
+        )
+    }
+
+    /// The choice between offline and online, for the first wallet or for a new one with a name.
+    fn see_setup(&self, new: bool) -> String {
+        let (form, name, go) = if new {
+            let free = self.vault.store.free_wallet_name();
+            let name = field(
+                "wallet",
+                "Wallet name <small>Optional</small>",
+                &esc(&free),
+                &self.wallet.name,
+            );
+            ("new-wallet", name, "Add wallet")
+        } else {
+            ("setup", String::new(), "Continue")
+        };
+        let sample = button("go", "#/sample", "txt", "Try the sample wallet");
+        format!(
+            r#"<form data-form="{form}" novalidate>{name}{}{}{}<div data-h="wallet" role="alert"></div><div class="foot"><button class="btn">{go}</button></div></form>{}"#,
+            self.choice(),
+            note(
+                "You can change this later in Wallet settings. The page itself always comes from a server."
+            ),
+            if new { String::new() } else { note(NEVER) },
+            if new { String::new() } else { sample }
+        )
+    }
+
+    /// The two choices, and below them what leaves the device with the second one.
+    pub(crate) fn choice(&self) -> String {
+        let one = |value: &str, title: &str, about: &str, chosen: bool| {
+            let checked = if chosen { " checked" } else { "" };
+            format!(
+                r#"<label><span>{title}<small>{about}</small></span><input type="radio" name="online" data-f="online" value="{value}"{checked}></label>"#
+            )
+        };
+        let online = self.wallet.online;
+        format!(
+            r#"<div class="opt" role="radiogroup" aria-label="Offline or online">{}{}</div><div data-h="online" aria-live="polite"></div>"#,
+            one(
+                "no",
+                "Offline",
+                "Voyager contacts no service for this wallet. You open balance files instead.",
+                !online
+            ),
+            one(
+                "yes",
+                "Online",
+                "You can check balances here. Voyager asks before each check.",
+                online
+            )
         )
     }
 
@@ -321,8 +425,9 @@ impl<D: Disk> App<D> {
                 button("sheet", "forget", "txt bad", "Forget everything")
             )
         };
+        let offline = self.offline_note();
         format!(
-            r#"<div class="lh"><div class="seg" role="group" aria-label="Show">{}{}</div>{filter}</div><div class="list"><div class="cols" aria-hidden="true"><span>{}</span><span>Balance</span><span>{}</span></div><ul class="rows">{rows}</ul>{more}</div>"#,
+            r#"{offline}<div class="lh"><div class="seg" role="group" aria-label="Show">{}{}</div>{filter}</div><div class="list"><div class="cols" aria-hidden="true"><span>{}</span><span>Balance</span><span>{}</span></div><ul class="rows">{rows}</ul>{more}</div>"#,
             tab(List::Accounts, "accounts", "Accounts"),
             tab(List::Coins, "coins", "Coins"),
             names[0],
@@ -377,7 +482,7 @@ impl<D: Disk> App<D> {
                 }
             }
             None => {
-                let (sheet, label, about) = if !account.checkable() {
+                let (sheet, label, about) = if !account.checkable() || !self.online() {
                     ("file", "Balance file", "Open a balance file for")
                 } else if busy {
                     ("check", "Checking…", "Checking")
@@ -569,6 +674,9 @@ impl<D: Disk> App<D> {
                 + &match known {
                     Some(known) => note(&known),
                     None if account.failed => String::new(),
+                    None if account.checkable() && !self.online() => {
+                        note("Not included in totals until it has a balance.")
+                    }
                     None => note("Not included in totals until checked."),
                 }
         };
@@ -579,7 +687,7 @@ impl<D: Disk> App<D> {
                 .as_ref()
                 .map(|_| button("send", id, "btn", "Send"));
             (String::new(), send.unwrap_or_default())
-        } else if account.checkable() {
+        } else if account.checkable() && self.online() {
             let label = if self.busy(id) {
                 "Checking…"
             } else if account.failed {
@@ -591,10 +699,14 @@ impl<D: Disk> App<D> {
             let ask = if self.busy(id) { asleep(ask) } else { ask };
             (String::new(), ask)
         } else {
-            (
-                note(&needs_file(account.chain, account.address.is_some())),
-                button("sheet", format!("file/{id}"), "btn", "Open a balance file"),
-            )
+            let why = if account.checkable() {
+                let text = format!("This wallet is offline, so Voyager doesn’t ask {provider}.");
+                note(&text) + &button("sheet", "wallet", "txt", "Wallet settings")
+            } else {
+                note(&needs_file(account.chain, account.address.is_some()))
+            };
+            let file = button("sheet", format!("file/{id}"), "btn", "Open a balance file");
+            (why, file)
         };
         let (receive, place) = match &account.address {
             Some(address) => (
@@ -688,9 +800,21 @@ impl<D: Disk> App<D> {
                 wrong("Check the address. It may be mistyped or cut off.")
             }
             ([first @ .., last], _) if options.iter().all(|(_, saved)| *saved) => {
+                let mut wallets: Vec<_> = found
+                    .chains
+                    .iter()
+                    .filter_map(|chain| self.elsewhere(*chain))
+                    .collect();
+                wallets.sort_unstable();
+                wallets.dedup();
+                let also = match wallets.as_slice() {
+                    [] => String::new(),
+                    [one] => format!(" See the wallet {}.", esc(one)),
+                    several => format!(" See the wallets {}.", esc(&several.join(", "))),
+                };
                 let first: Vec<_> = first.iter().map(|chain| chain.name()).collect();
                 wrong(&format!(
-                    "You already added this address on {} and {}.",
+                    "You already added this address on {} and {}.{also}",
                     first.join(", "),
                     last.name()
                 ))
@@ -698,11 +822,13 @@ impl<D: Disk> App<D> {
             _ => {
                 let choices = options.into_iter().map(|(chain, saved)| {
                     let (state, more) = if saved {
-                        (" disabled", "<small>Already added</small>")
+                        let place = self.elsewhere(chain);
+                        let place = place.map_or_else(String::new, |w| format!(" in {}", esc(w)));
+                        (" disabled", format!("<small>Already added{place}</small>"))
                     } else if chosen == Some(chain) {
-                        (" checked", "")
+                        (" checked", String::new())
                     } else {
-                        ("", "")
+                        ("", String::new())
                     };
                     format!(
                         r#"<label>{}<span>{}{more}</span><input type="radio" name="chain" data-f="chain" value="{}"{state}></label>"#,
@@ -730,6 +856,26 @@ impl<D: Disk> App<D> {
     }
 }
 
+pub(crate) fn state(online: bool) -> &'static str {
+    if online { "Online" } else { "Offline" }
+}
+
+/// What a check sends, to whom and why. The services come from the code that asks them.
+fn leaves() -> String {
+    let services: String = Chain::ALL
+        .into_iter()
+        .filter(|chain| checkable(*chain))
+        .map(|chain| line(chain.name(), chain.provider()))
+        .collect();
+    format!(
+        r#"<div class="facts"><h3>What leaves your device</h3>{}<dl>{services}</dl>{}</div>"#,
+        note(
+            "When you check a balance, the service for its network gets the public address and your IP address. It needs them to read the balance, and for Bitcoin the transactions."
+        ),
+        note("Solana and Monero need a balance file.")
+    )
+}
+
 fn sample_lead(title: &str) -> String {
     format!(
         r#"{}<h1>{title}</h1><div class="sub">Sample wallet</div>"#,
@@ -743,14 +889,20 @@ fn blank(title: &str, more: &str) -> String {
     format!(r#"<div class="empty">{sketch}<h1>{title}</h1>{more}</div>"#)
 }
 
-fn first() -> String {
+/// A wallet without accounts.
+fn first(online: bool) -> String {
     let more = format!(
-        r#"{}{}<div class="foot">{}{}</div>{}"#,
-        note("Use a public address to see your balances here."),
+        r#"{}{}<div class="foot">{}{}</div><div class="more">{}{}</div>"#,
+        note(if online {
+            "Use a public address to see your balances here."
+        } else {
+            "Add a public address, then open a balance file for it. This wallet is offline."
+        }),
         note(NEVER),
         button("go", "#/add", "btn", "Add account"),
         button("sheet", "file", "btn alt", "Open a balance file"),
-        button("go", "#/sample", "txt", "Try the sample wallet")
+        button("go", "#/sample", "txt", "Try the sample wallet"),
+        button("sheet", "forget", "txt bad", "Forget everything")
     );
     blank("Add your first account", &more)
 }

@@ -20,7 +20,7 @@ scripts/web-build.sh
 python3 -m http.server --directory target/web --bind 127.0.0.1 8080
 ```
 
-Accounts are saved in the browser that added them. Opening the page asks no provider for anything. A check starts only after you confirm it, next to the names of the services that will see the addresses and your IP. Solana's public provider refuses requests from web pages, so Solana needs a balance file from the CLI, and so does Monero.
+Accounts are saved in the browser that added them, in up to 20 wallets. Each wallet is offline or online, and offline is the default. Voyager contacts no provider about an offline wallet, so its balances come from files. Opening the page asks no provider for anything either. In an online wallet a check starts only after you confirm it, next to the names of the services that will see the addresses and your IP. Solana's public provider refuses requests from web pages, so Solana needs a balance file from the CLI, and so does Monero.
 
 The web app is the only part of Voyager with JavaScript: a short loader in `index.html` and the bindings that `wasm-bindgen` generates during the build. The [JavaScript policy](docs/controls.md#javascript) limits it to those two, and CI checks the built site.
 

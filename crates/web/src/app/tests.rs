@@ -24,13 +24,22 @@ fn open(disk: &Memory) -> App<Memory> {
     App::new(disk.clone(), NOW)
 }
 
-/// An app that already has these accounts, numbered from one.
+/// An app whose wallet is online and already has these accounts, numbered from one.
 pub(crate) fn with(accounts: &[(&str, Chain, &str)]) -> App<Memory> {
     let mut app = open(&Memory::default());
+    app.vault.commit(online(1, true)).unwrap();
     for (name, chain, address) in accounts {
         app.vault.commit(add(name, *chain, address)).unwrap();
     }
     app
+}
+
+pub(crate) fn online(id: u32, online: bool) -> Change {
+    Change::EditWallet {
+        id,
+        name: None,
+        online: Some(online),
+    }
 }
 
 fn balances(chain: Chain, amounts: &[&str]) -> Vec<Balance> {
@@ -608,6 +617,7 @@ fn leaving_the_page_is_no_failed_check() {
 fn an_answer_that_is_not_used_is_mentioned() {
     let disk = Memory::default();
     let mut one = open(&disk);
+    one.vault.commit(online(1, true)).unwrap();
     one.vault
         .commit(add("Savings", Chain::Bitcoin, BTC))
         .unwrap();
@@ -851,6 +861,7 @@ fn a_file_with_a_date_in_the_future_asks_too() {
 fn a_balance_that_another_tab_just_saved_is_not_replaced_unseen() {
     let disk = Memory::default();
     let mut one = open(&disk);
+    one.vault.commit(online(1, true)).unwrap();
     one.vault
         .commit(add("Savings", Chain::Bitcoin, BTC))
         .unwrap();
@@ -918,11 +929,13 @@ fn the_question_about_an_older_file_shows_everything_that_was_read() {
 fn an_account_that_another_tab_replaced_can_be_checked() {
     let disk = Memory::default();
     let (mut one, mut two) = (open(&disk), open(&disk));
+    one.vault.commit(online(1, true)).unwrap();
     one.vault.commit(add("One", Chain::Bitcoin, BTC)).unwrap();
     let started = check(&mut one, 1);
     two.changed_elsewhere(false);
     two.act("sheet", "forget");
     press(&mut two, "forget", "");
+    two.vault.commit(online(1, true)).unwrap();
     two.vault.commit(add("Two", Chain::Base, BASE)).unwrap();
     // Number one is somebody else now.
     one.changed_elsewhere(false);

@@ -100,7 +100,12 @@ pub(crate) fn read(account: Account, observed_at: u64, amounts: &[&str]) -> Acco
 }
 
 pub(crate) fn add(name: &str, chain: Chain, address: &str) -> Change {
+    add_to(1, name, chain, address)
+}
+
+pub(crate) fn add_to(wallet: u32, name: &str, chain: Chain, address: &str) -> Change {
     Change::Add {
+        wallet,
         name: name.into(),
         chain,
         address: Some(address.into()),
@@ -127,7 +132,11 @@ fn file(observed_at: u64, amount: &str) -> Reading {
 }
 
 fn names(store: &Store) -> Vec<&str> {
-    store.accounts.iter().map(|a| a.name.as_str()).collect()
+    store.wallets[0]
+        .accounts
+        .iter()
+        .map(|a| a.name.as_str())
+        .collect()
 }
 
 /// One account of every kind.
@@ -139,6 +148,7 @@ fn full_store() -> Store {
     store.apply(add("", Chain::Bitcoin, BTC)).unwrap();
     store.apply(add("", Chain::Solana, SOL)).unwrap();
     let monero = Change::Add {
+        wallet: 1,
         name: "Cold".into(),
         chain: Chain::Monero,
         address: None,
@@ -177,15 +187,16 @@ fn damaged_data_is_refused_as_a_whole() {
         "[]".into(),
         good[..good.len() - 1].into(),
         format!("{good} "),
-        swap(r#""version":1"#, r#""version":2"#),
+        swap(r#""version":2"#, r#""version":3"#),
+        swap(r#""version":2"#, r#""version":1"#),
         swap(r#""hidden":true"#, r#""hidden":1"#),
         swap(r#""hidden":true"#, r#""hidden":true,"more":1"#),
         // Numbers that were never given out, are zero or appear twice.
         swap(r#""next":4"#, r#""next":3"#),
         swap(r#""next":4"#, r#""next":4000000000"#),
-        swap(r#""id":1"#, r#""id":0"#),
-        swap(r#""id":1"#, r#""id":2"#),
-        swap(r#""id":1"#, r#""id":-1"#),
+        swap(r#""id":4,"#, r#""id":0,"#),
+        swap(r#""id":4,"#, r#""id":2,"#),
+        swap(r#""id":4,"#, r#""id":-1,"#),
         // Names that the forms would refuse.
         swap("Cold", ""),
         swap("Cold", " Cold"),
@@ -237,10 +248,10 @@ fn an_address_is_kept_once_per_network() {
     let lower = EVM.to_lowercase();
     for again in [EVM, &lower] {
         let twin = store.apply(add("Other", Chain::Ethereum, again));
-        assert_eq!(twin, Err(Refused::Duplicate("Main".into())));
+        assert_eq!(twin, Err(Refused::Duplicate("Main".into(), None)));
     }
     assert!(store.apply(add("", Chain::Base, EVM)).is_ok());
-    assert_eq!(store.accounts.len(), 2);
+    assert_eq!(store.wallets[0].accounts.len(), 2);
 
     // After it is removed it can be added again, under a new number.
     store.apply(Change::Remove(id)).unwrap();
@@ -263,6 +274,7 @@ fn new_accounts_need_a_good_address_and_name() {
         );
     }
     let nothing = Change::Add {
+        wallet: 1,
         name: String::new(),
         chain: Chain::Monero,
         address: None,
@@ -316,7 +328,7 @@ fn names_keep_only_what_can_be_seen() {
         if !typed.contains('\u{7}') {
             assert_eq!(names(&Store::parse(&saved).unwrap()), [shown]);
         }
-        store.accounts.clear();
+        store.wallets[0].accounts.clear();
         store.apply(add(typed, Chain::Bitcoin, BTC)).unwrap();
         assert_eq!(names(&store), [shown]);
     }
@@ -433,13 +445,13 @@ fn a_failed_check_keeps_the_old_balance() {
         .apply(balance(1, address.clone(), old.clone()))
         .unwrap();
     store.apply(Change::Fail(1, address.clone())).unwrap();
-    assert!(store.accounts[0].failed);
-    assert_eq!(store.accounts[0].reading, Some(old));
+    assert!(store.wallets[0].accounts[0].failed);
+    assert_eq!(store.wallets[0].accounts[0].reading, Some(old));
 
     let new = reading(Chain::Bitcoin, 60, &["2"]);
     store.apply(balance(1, address, new.clone())).unwrap();
-    assert!(!store.accounts[0].failed);
-    assert_eq!(store.accounts[0].reading, Some(new));
+    assert!(!store.wallets[0].accounts[0].failed);
+    assert_eq!(store.wallets[0].accounts[0].reading, Some(new));
 }
 
 #[test]
@@ -450,7 +462,14 @@ fn an_older_answer_never_replaces_a_newer_one() {
     let at = |time, amount| balance(1, address.clone(), reading(Chain::Bitcoin, time, &[amount]));
     store.apply(at(60, "2")).unwrap();
     assert_eq!(store.apply(at(59, "1")), Err(Refused::Newer));
-    assert_eq!(store.accounts[0].reading.as_ref().unwrap().observed_at, 60);
+    assert_eq!(
+        store.wallets[0].accounts[0]
+            .reading
+            .as_ref()
+            .unwrap()
+            .observed_at,
+        60
+    );
 
     // An older file needs the word of somebody who saw this very balance. A check after it counts again.
     let old = |seen| Change::Read {
@@ -465,7 +484,11 @@ fn an_older_answer_never_replaces_a_newer_one() {
     }
     store.apply(old(Some(60))).unwrap();
     assert_eq!(
-        store.accounts[0].reading.as_ref().unwrap().source,
+        store.wallets[0].accounts[0]
+            .reading
+            .as_ref()
+            .unwrap()
+            .source,
         Source::File
     );
     assert!(store.apply(at(4, "1")).is_ok());
@@ -488,7 +511,7 @@ fn a_time_that_is_still_to_come_counts_for_nothing() {
     let after = |old: &Reading, new: Reading| {
         let mut store = Store::default();
         store.apply(add("", Chain::Bitcoin, BTC)).unwrap();
-        store.accounts[0].reading = Some(old.clone());
+        store.wallets[0].accounts[0].reading = Some(old.clone());
         store.apply(Change::Read {
             id: 1,
             address: Some(BTC.into()),
@@ -538,12 +561,12 @@ fn two_tabs_keep_each_others_accounts() {
     let (mut one, mut two) = (Vault::open(disk.clone()), Vault::open(disk.clone()));
     assert_eq!(one.commit(add("One", Chain::Ethereum, EVM)), Ok(1));
     // This tab hasn't heard of the first account yet.
-    assert!(two.store.accounts.is_empty());
+    assert!(two.store.wallets[0].accounts.is_empty());
     assert_eq!(two.commit(add("Two", Chain::Bitcoin, BTC)), Ok(2));
     assert_eq!(names(&two.store), ["Two", "One"]);
     assert_eq!(
         two.commit(add("Again", Chain::Ethereum, EVM)),
-        Err(Refused::Duplicate("One".into()))
+        Err(Refused::Duplicate("One".into(), None))
     );
 
     one.commit(Change::Rename(1, "First".into())).unwrap();
@@ -559,7 +582,7 @@ fn two_tabs_keep_each_others_accounts() {
 
 #[test]
 fn unreadable_data_is_never_written_over() {
-    for text in ["{", r#"{"version":2,"accounts":"new"}"#] {
+    for text in ["{", r#"{"version":3,"accounts":"new"}"#] {
         let disk = Memory::holding(text);
         let mut vault = Vault::open(disk.clone());
         assert_eq!(vault.trouble, Some(Trouble::Unreadable));
@@ -576,11 +599,14 @@ fn unreadable_data_is_never_written_over() {
         // Another tab, or an update, may repair it.
         *disk.text.borrow_mut() = Some(full_store().print());
         vault.reload();
-        assert_eq!((vault.trouble, vault.store.accounts.len()), (None, 4));
+        assert_eq!(
+            (vault.trouble, vault.store.wallets[0].accounts.len()),
+            (None, 4)
+        );
 
         *disk.text.borrow_mut() = Some(text.into());
         vault.reload();
-        assert!(vault.store.accounts.is_empty());
+        assert!(vault.store.wallets[0].accounts.is_empty());
         assert!(vault.forget());
         assert_eq!((vault.trouble, disk.text.borrow().clone()), (None, None));
         assert!(vault.commit(add("", Chain::Bitcoin, BTC)).is_ok());
@@ -628,7 +654,10 @@ fn forgetting_wins_over_a_change_that_waits() {
     // It finds nothing where something was.
     wait(&mut one);
     one.save_again();
-    assert_eq!((one.trouble, one.store.accounts.len()), (None, 0));
+    assert_eq!(
+        (one.trouble, one.store.wallets[0].accounts.len()),
+        (None, 0)
+    );
     assert_eq!(*disk.text.borrow(), None);
     // A new account is a new start.
     wait(&mut one);
@@ -655,7 +684,7 @@ fn blocked_storage_still_works_until_the_page_closes() {
     assert_eq!(names(&vault.store), ["Two", "One"]);
     assert_eq!(vault.trouble, Some(Trouble::Blocked));
     assert!(!vault.forget());
-    assert!(vault.store.accounts.is_empty());
+    assert!(vault.store.wallets[0].accounts.is_empty());
 }
 
 #[test]
@@ -677,8 +706,7 @@ fn a_waiting_change_never_reaches_an_account_from_another_tab() {
     two.commit(add("Fourth", Chain::Solana, SOL)).unwrap();
     disk.full.set(true);
     one.reload();
-    let id = one
-        .store
+    let id = one.store.wallets[0]
         .accounts
         .iter()
         .find(|a| a.name == "Still mine")
@@ -706,4 +734,342 @@ fn a_waiting_account_that_another_tab_added_keeps_its_changes() {
     two.commit(add("Same", Chain::Ethereum, EVM)).unwrap();
     one.save_again();
     assert_eq!(names(&Store::parse(&disk.text()).unwrap()), ["Renamed"]);
+}
+
+fn new_wallet(name: &str, online: bool) -> Change {
+    Change::NewWallet {
+        name: name.into(),
+        online,
+    }
+}
+
+fn go_online(id: u32) -> Change {
+    Change::EditWallet {
+        id,
+        name: None,
+        online: Some(true),
+    }
+}
+
+/// The names of the wallets, and of the accounts in each.
+fn held(store: &Store) -> Vec<(&str, bool, Vec<&str>)> {
+    let wallets = store.wallets.iter();
+    wallets
+        .map(|wallet| {
+            let names = wallet.accounts.iter().map(|a| a.name.as_str()).collect();
+            (wallet.name.as_str(), wallet.online, names)
+        })
+        .collect()
+}
+
+fn stored(disk: &Memory) -> Store {
+    Store::parse(&disk.text()).unwrap()
+}
+
+/// What the version before wallets saved: a checked account that failed since, one never checked, one that only a
+/// balance file knows, a locked amount and a number that was given out and removed.
+fn first_version() -> String {
+    format!(
+        r#"{{"version":1,"hidden":true,"next":7,"accounts":[{{"id":6,"name":"Cold","chain":"monero","reading":{{"source":"file","observed_at":9,"balances":[{{"symbol":"XMR total","amount":"2.62"}},{{"symbol":"XMR unlocked","amount":"2.5"}}]}},"failed":false}},{{"id":4,"name":"Travel","chain":"near","address":"sample.near","reading":{{"source":"provider","height":"Block 5","observed_at":11,"balances":[{{"symbol":"NEAR","amount":"48.5"}},{{"symbol":"NEAR locked","amount":"7.25"}}]}},"failed":false}},{{"id":2,"name":"Savings","chain":"bitcoin","address":"{BTC}","reading":{{"source":"provider","height":"Confirmed","observed_at":7,"balances":[{{"symbol":"BTC","amount":"0.5"}}]}},"failed":true}},{{"id":1,"name":"Trading","chain":"solana","address":"{SOL}","failed":false}}]}}"#
+    )
+}
+
+#[test]
+fn accounts_from_before_wallets_end_up_in_one_and_nothing_is_lost() {
+    let old = first_version();
+    let disk = Memory::holding(&old);
+    let (one, mut two) = (Vault::open(disk.clone()), Vault::open(disk.clone()));
+    assert_eq!(one.store, two.store);
+    assert_eq!((one.open, one.trouble), (1, None));
+    // Reading writes nothing.
+    assert_eq!(disk.text(), old);
+    assert_eq!(
+        held(&one.store),
+        [(
+            "My wallet",
+            false,
+            vec!["Cold", "Travel", "Savings", "Trading"]
+        )]
+    );
+    assert!(one.store.hidden);
+    let accounts = &one.store.wallets[0].accounts;
+    let ids: Vec<_> = accounts.iter().map(|a| (a.id, a.failed)).collect();
+    assert_eq!(ids, [(6, false), (4, false), (2, true), (1, false)]);
+    let times: Vec<_> = accounts
+        .iter()
+        .map(|a| {
+            a.reading
+                .as_ref()
+                .map(|r| (r.observed_at, r.balances.len()))
+        })
+        .collect();
+    assert_eq!(times, [Some((9, 2)), Some((11, 2)), Some((7, 1)), None]);
+
+    // The first change writes the new format, under the same name, with all of it. The number 7 stays used.
+    assert_eq!(two.commit(add("New", Chain::Base, BASE)), Ok(8));
+    let saved = stored(&disk);
+    assert!(disk.text().starts_with(r#"{"version":2,"#));
+    assert_eq!(
+        saved.wallets[0].accounts[1..],
+        one.store.wallets[0].accounts
+    );
+    assert!(saved.hidden && !saved.wallets[0].online);
+    // The version before wallets can't read that, so it leaves it alone.
+    assert!(serde_json::from_str::<SavedFirst>(&disk.text()).is_err());
+
+    // Damage in the old format is still damage.
+    for bad in [
+        old.replacen(r#""next":7"#, r#""next":5"#, 1),
+        old.replacen(r#""id":4"#, r#""id":2"#, 1),
+        old.replacen(r#""next":7"#, r#""next":7,"wallets":[]"#, 1),
+    ] {
+        assert_ne!(bad, old);
+        assert_eq!(Store::parse(&bad), None, "{bad}");
+    }
+}
+
+fn two_wallets() -> Store {
+    let mut store = Store::default();
+    store.apply(add("One", Chain::Ethereum, EVM)).unwrap();
+    store.apply(new_wallet("Second", true)).unwrap();
+    store.apply(add_to(2, "Two", Chain::Bitcoin, BTC)).unwrap();
+    store
+}
+
+#[test]
+fn damaged_wallets_are_refused_as_a_whole() {
+    let good = two_wallets().print();
+    assert_eq!(Store::parse(&good), Some(two_wallets()));
+    for (from, to) in [
+        (r#""open":2"#, r#""open":3"#),
+        (r#""open":2,"#, ""),
+        (r#""next_wallet":2"#, r#""next_wallet":1"#),
+        (r#""next_wallet":2"#, r#""next_wallet":4000000000"#),
+        (r#""id":2,"name":"Second""#, r#""id":1,"name":"Second""#),
+        (r#""id":2,"name":"Second""#, r#""id":0,"name":"Second""#),
+        (r#""name":"Second""#, r#""name":"""#),
+        (r#""name":"Second""#, r#""name":" Second""#),
+        (
+            r#""name":"Second""#,
+            r#""name":"1234567890123456789012345""#,
+        ),
+        (r#""name":"Second","#, ""),
+        (r#""name":"Second""#, r#""name":"Second","more":1"#),
+        // One number and one address for two accounts in different wallets.
+        (r#""id":2,"name":"Two""#, r#""id":1,"name":"Two""#),
+        (
+            &format!(r#""chain":"bitcoin","address":"{BTC}""#),
+            &format!(r#""chain":"ethereum","address":"{EVM}""#),
+        ),
+        (r#""wallets":["#, r#""wallets":null,"other":["#),
+    ] {
+        assert!(good.contains(from), "{from}");
+        let bad = good.replacen(from, to, 1);
+        assert_eq!(Store::parse(&bad), None, "{bad}");
+    }
+    let none = r#"{"version":2,"hidden":false,"next":0,"next_wallet":1,"open":1,"wallets":[]}"#;
+    assert_eq!(Store::parse(none), None);
+}
+
+#[test]
+fn a_wallet_is_online_only_if_that_is_what_is_saved() {
+    let good = two_wallets().print();
+    let online = |text: &str| Store::parse(text).unwrap().wallets[1].online;
+    assert!(online(&good));
+    let from = r#""online":true,"#;
+    assert!(good.contains(from));
+    for to in [
+        "",
+        r#""online":false,"#,
+        r#""online":null,"#,
+        r#""online":1,"#,
+        r#""online":"true","#,
+        r#""online":"online","#,
+        r#""online":[true],"#,
+        r#""online":{"value":true},"#,
+    ] {
+        assert!(!online(&good.replacen(from, to, 1)), "{to}");
+    }
+}
+
+#[test]
+fn accounts_are_counted_together_and_wallets_are_limited() {
+    let mut store = Store::default();
+    store.apply(new_wallet("", false)).unwrap();
+    for number in 0..MAX_ACCOUNTS {
+        let (wallet, address) = (1 + number as u32 % 2, format!("0x{number:040x}"));
+        store
+            .apply(add_to(wallet, "", Chain::Base, &address))
+            .unwrap();
+    }
+    for wallet in [1, 2] {
+        let more = add_to(wallet, "", Chain::Bitcoin, BTC);
+        assert_eq!(store.apply(more), Err(Refused::Full));
+    }
+    for number in 2..MAX_WALLETS {
+        assert_eq!(store.apply(new_wallet("", false)), Ok(number as u32 + 1));
+    }
+    assert_eq!(
+        store.apply(new_wallet("", false)),
+        Err(Refused::ManyWallets)
+    );
+    assert_eq!(store.wallets[1].name, "Wallet 2");
+    assert_eq!(store.wallets[19].name, "Wallet 20");
+    let printed = store.print();
+    assert!(printed.len() < MAX_BYTES / 2, "{}", printed.len());
+    assert_eq!(Store::parse(&printed), Some(store.clone()));
+
+    // One wallet or one account more, in an entry with no other fault.
+    let wallet = r#"{"id":21,"name":"One more","online":false,"accounts":[]}"#;
+    let more = printed
+        .replacen(r#""next_wallet":20"#, r#""next_wallet":21"#, 1)
+        .replacen(r#""wallets":["#, &format!(r#""wallets":[{wallet},"#), 1);
+    assert_eq!(Store::parse(&more), None);
+    let account = r#"{"id":101,"name":"One","chain":"base","address":"0x00000000000000000000000000000000000000ff","failed":false}"#;
+    let more = printed
+        .replacen(r#""next":100"#, r#""next":101"#, 1)
+        .replacen(
+            r#""name":"Wallet 20","online":false,"accounts":["#,
+            &format!(r#""name":"Wallet 20","online":false,"accounts":[{account}"#),
+            1,
+        );
+    assert_ne!(more, printed);
+    assert_eq!(Store::parse(&more), None);
+}
+
+#[test]
+fn an_address_is_in_one_wallet_only_and_the_other_one_is_named() {
+    let mut store = two_wallets();
+    let twin = add_to(2, "", Chain::Ethereum, &EVM.to_lowercase());
+    let named = Refused::Duplicate("One".into(), Some("My wallet".into()));
+    assert_eq!(store.apply(twin), Err(named));
+    let twin = add_to(2, "", Chain::Bitcoin, BTC);
+    assert_eq!(
+        store.apply(twin),
+        Err(Refused::Duplicate("Two".into(), None))
+    );
+    // On another network it is another account, and default names are counted in each wallet.
+    store.apply(add_to(2, "", Chain::Base, EVM)).unwrap();
+    store.apply(add_to(1, "", Chain::Base, BASE)).unwrap();
+    assert_eq!(store.wallets[0].accounts[0].name, "Base");
+}
+
+#[test]
+fn a_removed_wallet_takes_its_accounts_and_the_last_one_stays() {
+    let mut store = two_wallets();
+    store.apply(new_wallet("Third", false)).unwrap();
+    store.apply(Change::Open(2)).unwrap();
+    assert_eq!(store.apply(Change::RemoveWallet(2)), Ok(2));
+    // The one that took its place is open next time.
+    assert_eq!(store.last, 3);
+    assert_eq!(
+        held(&store),
+        [("My wallet", false, vec!["One"]), ("Third", false, vec![])]
+    );
+    assert_eq!(store.apply(Change::RemoveWallet(2)), Err(Refused::Outdated));
+    assert_eq!(
+        store.apply(add_to(2, "", Chain::Base, BASE)),
+        Err(Refused::Outdated)
+    );
+    store.apply(Change::RemoveWallet(3)).unwrap();
+    assert_eq!(
+        store.apply(Change::RemoveWallet(1)),
+        Err(Refused::LastWallet)
+    );
+    // Its numbers are not used again.
+    assert_eq!(store.apply(new_wallet("", false)), Ok(4));
+    assert_eq!(store.apply(add("", Chain::Bitcoin, BTC)), Ok(3));
+}
+
+#[test]
+fn a_new_wallet_that_waits_never_becomes_the_one_of_another_tab() {
+    let disk = Memory::default();
+    let (mut one, mut two) = (Vault::open(disk.clone()), Vault::open(disk.clone()));
+    disk.full.set(true);
+    assert_eq!(one.commit(new_wallet("Mine", false)), Ok(2));
+    one.open = 2;
+    one.commit(add_to(2, "Account", Chain::Ethereum, EVM))
+        .unwrap();
+    disk.full.set(false);
+    // Both tabs call their new wallet number two.
+    assert_eq!(two.commit(new_wallet("Theirs", true)), Ok(2));
+    // This tab still means its own wallet with that number.
+    disk.full.set(true);
+    assert_eq!(one.commit(add_to(2, "Second", Chain::Base, BASE)), Ok(2));
+    disk.full.set(false);
+    one.save_again();
+    assert_eq!(one.open, 3);
+    assert!(!one.moved_on);
+    assert_eq!(
+        held(&stored(&disk)),
+        [
+            ("My wallet", false, vec![]),
+            ("Theirs", true, vec![]),
+            ("Mine", false, vec!["Second", "Account"])
+        ]
+    );
+}
+
+#[test]
+fn what_waits_for_a_wallet_that_found_no_room_goes_nowhere() {
+    let disk = Memory::default();
+    let (mut one, mut two) = (Vault::open(disk.clone()), Vault::open(disk.clone()));
+    for _ in 2..MAX_WALLETS {
+        two.commit(new_wallet("", false)).unwrap();
+    }
+    one.reload();
+    disk.full.set(true);
+    one.commit(new_wallet("Mine", false)).unwrap();
+    one.open = 20;
+    one.commit(add_to(20, "Account", Chain::Ethereum, EVM))
+        .unwrap();
+    one.commit(Change::Rename(1, "Renamed".into())).unwrap();
+    disk.full.set(false);
+    // Another tab takes the last place, with the same number, and it is online.
+    two.commit(new_wallet("Theirs", true)).unwrap();
+    one.save_again();
+    assert!(one.moved_on);
+    let saved = stored(&disk);
+    assert_eq!(saved.count(), 0);
+    assert_eq!(saved.wallets.last().unwrap().name, "Theirs");
+}
+
+#[test]
+fn a_wallet_goes_online_only_once_that_is_saved() {
+    let disk = Memory::default();
+    let mut one = Vault::open(disk.clone());
+    one.commit(add("Main", Chain::Ethereum, EVM)).unwrap();
+    disk.full.set(true);
+    one.commit(go_online(1)).unwrap();
+    one.commit(new_wallet("New", true)).unwrap();
+    assert_eq!(one.trouble, Some(Trouble::Unsaved));
+    assert!(one.held_back && one.store.wallets.iter().all(|wallet| !wallet.online));
+    one.reload();
+    assert!(one.store.wallets.iter().all(|wallet| !wallet.online));
+    disk.full.set(false);
+    one.save_again();
+    assert!(!one.held_back);
+    assert_eq!(
+        held(&stored(&disk)),
+        [("My wallet", false, vec!["Main"]), ("New", false, vec![])]
+    );
+    // Going offline works on screen at once, saved or not.
+    one.commit(go_online(1)).unwrap();
+    disk.full.set(true);
+    let offline = Change::EditWallet {
+        id: 1,
+        name: None,
+        online: Some(false),
+    };
+    one.commit(offline).unwrap();
+    one.reload();
+    assert!(!one.store.wallets[0].online);
+
+    // Where nothing can be saved, there is nothing and no other tab to go by.
+    let blocked = Memory::default();
+    blocked.locked.set(true);
+    let mut vault = Vault::open(blocked);
+    vault.commit(go_online(1)).unwrap();
+    vault.reload();
+    assert!(vault.store.wallets[0].online && !vault.held_back);
 }
