@@ -75,11 +75,33 @@ internal data class Account(
     val coins get() = snapshot?.balances.orEmpty().filter { it.part == null }
 }
 
+/** A named group of accounts. It has no keys. */
+internal data class Wallet(
+    val id: String,
+    val name: String,
+    val accounts: List<Account> = emptyList(),
+)
+
+/** Every wallet, and the one that is open. */
+internal data class WalletBook(
+    val wallets: List<Wallet>,
+    val activeId: String,
+) {
+    val active: Wallet get() = wallets.firstOrNull { it.id == activeId } ?: wallets.first()
+    val allAccounts: List<Account> get() = wallets.flatMap { it.accounts }
+
+    fun replaceWallet(id: String, edit: (Wallet) -> Wallet): WalletBook =
+        copy(wallets = wallets.map { if (it.id == id) edit(it) else it })
+}
+
 /** An operation error with a message safe to show in the app. */
 internal class WalletException(message: String) : Exception(message)
 
+internal const val MAX_WALLETS = 20
 internal const val MAX_ACCOUNTS = 100
 internal const val MAX_NAME = 24
+internal const val DEFAULT_WALLET_NAME = "My wallet"
+internal const val FIRST_WALLET_ID = "00000000-0000-0000-0000-000000000001"
 
 /** The start of a text without cutting an emoji or an accented letter in two. */
 internal fun String.cut(length: Int): String {
@@ -226,6 +248,14 @@ internal fun freeName(network: Network, accounts: List<Account>): String =
     generateSequence(1) { it + 1 }
         .map { if (it == 1) network.title else "${network.title} $it" }
         .first { name -> accounts.none { it.name == name } }
+
+/** The name for a wallet without one: "Wallet 2", "Wallet 3" and so on. */
+internal fun freeWalletName(wallets: List<Wallet>): String =
+    generateSequence(2) { it + 1 }
+        .map { "Wallet $it" }
+        .first { name -> wallets.none { it.name.equals(name, ignoreCase = true) } }
+
+internal fun accountCount(count: Int): String = if (count == 1) "1 account" else "$count accounts"
 
 internal class Quote(val amount: String, val remaining: String, val fee: String, val feeCoin: String)
 

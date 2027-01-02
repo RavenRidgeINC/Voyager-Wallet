@@ -26,7 +26,7 @@ The web app is the only part of Voyager with JavaScript: a short loader in `inde
 
 ## Native Android preview
 
-The [Android app](docs/android.md) uses Jetpack Compose and the Rust core through JNI. It has the same accounts, address checks, QR codes and sample wallet as the web app. It has no Internet permission, so balances come from local files written by `voyager snapshot`, shown with their reported UTC time. Android does not fetch balances, create wallets or sign transactions.
+The [Android app](docs/android.md) uses Jetpack Compose and the Rust core through JNI. It has the same accounts, address checks, QR codes and sample wallet as the web app, and up to 20 wallets. It has no Internet permission, so every wallet is offline and balances come from local files written by `voyager snapshot`, shown with their reported UTC time. Android does not fetch balances, create keys or sign transactions.
 
 The preview targets Android 9 and newer on ARM64 and x86-64. [Rebuild the APK and check the test signature](docs/android.md#rebuild-from-a-commit) before installing it on a test device. There is no production signing identity.
 

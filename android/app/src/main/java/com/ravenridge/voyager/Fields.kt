@@ -136,8 +136,9 @@ internal fun PageField(
 }
 
 @Composable
-internal fun NameField(page: Fields, optional: Boolean = false, placeholder: String = "", problem: String? = null) =
-    PageField(page, NAME, "Account name", Input.NAME, problem, optional, placeholder, last = true)
+internal fun NameField(
+    page: Fields, optional: Boolean = false, placeholder: String = "", problem: String? = null, label: String = "Account name",
+) = PageField(page, NAME, label, Input.NAME, problem, optional, placeholder, last = true)
 
 internal const val NAME = "name"
 
