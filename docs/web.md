@@ -1,6 +1,6 @@
 # Voyager in the browser
 
-The web app shows balances of public addresses and the transactions of Bitcoin addresses. It also has a sample wallet to try things out. It is Rust compiled to WebAssembly. It cannot create a wallet, accept a recovery phrase or private key, sign or send. No site is published from this repository.
+The web app shows balances of public addresses and the transactions of Bitcoin addresses. It also has a sample wallet to try things out. It is Rust compiled to WebAssembly. It cannot create keys, accept a recovery phrase or private key, sign or send. No site is published from this repository.
 
 ## Build and open it
 
