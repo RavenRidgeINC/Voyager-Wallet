@@ -4,9 +4,9 @@ use voyager_core::{Balance, Chain};
 use voyager_drawing::qr;
 
 use crate::app::{App, Sheet};
-use crate::identity::{Identity, identities};
-use crate::pages::{dated, field, needs_file, sign};
-use crate::store::{Account, Disk, Reading, in_future};
+use crate::identity::Identity;
+use crate::pages::{dated, field, needs_file, sign, state};
+use crate::store::{Account, Disk, MAX_WALLETS, Reading, Refused, in_future};
 use crate::text::{
     Icon, addr, button, coin, coins, date, esc, icon, line, named, note, planet, symbols, wrong,
 };
@@ -123,7 +123,8 @@ impl<D: Disk> App<D> {
                 (title, self.see_code(account)?)
             }
             Sheet::Check(id) => {
-                let account = self.account(id).filter(|account| account.checkable())?;
+                let account = self.account(id);
+                let account = account.filter(|account| self.online() && account.checkable())?;
                 let who = self.identity(id)?;
                 let which = if who.twin() {
                     place(&who)
@@ -192,7 +193,7 @@ impl<D: Disk> App<D> {
             }
             Sheet::Transaction => self.see_transaction()?,
             Sheet::Forget => {
-                let text = "This removes all accounts and their balances from this browser. Your money stays where it is. To see it again, you have to add the accounts again.";
+                let text = "This removes all wallets with their accounts and balances from this browser. Your money stays where it is. To see it again, you have to add the accounts again.";
                 let go = button("forget", "", "btn red", "Forget everything");
                 ("Forget everything?".into(), ask(&note(text), go))
             }
@@ -214,6 +215,36 @@ impl<D: Disk> App<D> {
                 });
                 ("Choose coin".into(), all.collect::<String>())
             }
+            Sheet::Wallets => ("Wallets".into(), self.see_wallets()),
+            Sheet::Wallet => {
+                if self.route.top() {
+                    from = ("sheet", "wallets");
+                }
+                ("Wallet settings".into(), self.see_settings()?)
+            }
+            Sheet::RemoveWallet => {
+                from = ("sheet", "wallet");
+                let wallet = self.opened()?;
+                let about = match wallet.accounts.len() {
+                    0 => "This removes the wallet from Voyager. It has no accounts.".into(),
+                    1 => "This removes the wallet and its 1 account from Voyager.".into(),
+                    count => {
+                        format!("This removes the wallet and its {count} accounts from Voyager.")
+                    }
+                };
+                let files = wallet.accounts.iter().any(|a| a.address.is_none());
+                let files = if files {
+                    " To see an account without an address again, you need its balance file."
+                } else {
+                    ""
+                };
+                let text = format!("{about} Your money stays where it is.{files}");
+                let go = button("remove-wallet", "", "btn red", "Remove wallet");
+                (
+                    format!("Remove {}?", esc(&wallet.name)),
+                    ask(&note(&text), go),
+                )
+            }
         };
         let back = if from.0.is_empty() {
             String::new()
@@ -231,6 +262,43 @@ impl<D: Disk> App<D> {
                 r#"<div class="grab"></div><div class="hd">{back}<h2 id="sheet"{about}>{title}</h2>{close}</div><div class="sheetbody">{body}</div>"#
             ),
         })
+    }
+
+    fn see_wallets(&self) -> String {
+        let one = |wallet: &crate::store::Wallet| {
+            let count = wallet.accounts.len();
+            let s = if count == 1 { "" } else { "s" };
+            let body = format!(
+                r#"<div class="nm"><b>{}</b><small>{count} account{s} · {}</small></div>"#,
+                esc(&wallet.name),
+                state(wallet.online)
+            );
+            item("wallet", wallet.id, &body, wallet.id == self.vault.open)
+        };
+        let wallets = &self.vault.store.wallets;
+        let all: String = wallets.iter().map(one).collect();
+        let new = if wallets.len() < MAX_WALLETS {
+            button("go", "#/new-wallet", "btn", "New wallet")
+        } else {
+            note(&crate::app::explain(&Refused::ManyWallets))
+        };
+        let settings = button("sheet", "wallet", "btn alt", "Wallet settings");
+        format!("{all}{new}{settings}")
+    }
+
+    fn see_settings(&self) -> Option<String> {
+        self.opened()?;
+        let field = field("wallet", "Wallet name", "", &self.wallet.name);
+        let remove = if self.vault.store.wallets.len() > 1 {
+            button("sheet", "remove-wallet", "txt bad", "Remove wallet")
+        } else {
+            note("This is your only wallet. Forget everything removes it.")
+                + &button("sheet", "forget", "txt bad", "Forget everything")
+        };
+        Some(format!(
+            r#"<form data-form="wallet" novalidate>{field}{}<div data-h="wallet" role="alert"></div><button class="btn">Save</button></form>{remove}"#,
+            self.choice()
+        ))
     }
 
     /// Accounts to choose from, always with all three parts. `what` starts their names for screen readers.
@@ -301,7 +369,9 @@ impl<D: Disk> App<D> {
         if count == 0 {
             return None;
         }
-        let known = identities(&self.vault.store.accounts);
+        // Not what is on screen: only the open wallet is ever checked.
+        let wallet = self.opened()?;
+        let known = crate::identity::identities(&wallet.accounts);
         let (mut services, mut owners) = (String::new(), BTreeMap::new());
         for chain in Chain::ALL {
             let asked = self.checkable().filter(|account| account.chain == chain);
@@ -322,7 +392,7 @@ impl<D: Disk> App<D> {
         for (owner, _) in owners.iter().filter(|(_, counts)| counts.len() > 1) {
             linked += &format!(" All names ending in {owner} belong to one service.");
         }
-        let accounts = self.vault.store.accounts.iter();
+        let accounts = wallet.accounts.iter();
         let left = accounts.filter(|account| !account.checkable());
         let mut left = left.map(|account| &known[&account.id]).peekable();
         let left = if left.peek().is_none() {
@@ -410,7 +480,7 @@ impl<D: Disk> App<D> {
 
     /// Both balances with their dates, before a file that is older or has a wrong date takes the place of what is known.
     fn see_older(&self, id: u32) -> Option<(String, String)> {
-        let account = self.saved(id)?;
+        let account = self.account(id)?;
         let file = Reading::from(self.file.snapshot.clone()?);
         let known = account.reading.as_ref();
         let known = known.filter(|known| file.doubtful(known, self.now))?;
@@ -423,7 +493,7 @@ impl<D: Disk> App<D> {
         } else {
             ["This file is older", "Keep newer balance", "Use older file"]
         };
-        let who = identities(&self.vault.store.accounts).remove(&id)?;
+        let who = self.identity(id)?;
         let one = |what: String, time: u64, balances: &[Balance]| {
             let mut lines: String = coins(balances)
                 .map(|(symbol, amount)| format!("<div>{}</div>", self.money(amount, symbol)))

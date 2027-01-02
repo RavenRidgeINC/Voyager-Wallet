@@ -1,5 +1,5 @@
 use super::*;
-use crate::app::tests::{check, with};
+use crate::app::tests::{check, online, with};
 use crate::route::Route;
 use crate::store::tests::{BASE, BTC, EVM, Memory, SOL, add};
 use crate::text::HIDDEN;
@@ -206,6 +206,7 @@ fn a_late_answer_shows_up_nowhere() {
     let started = agree(&mut app, 1);
     app.act("sheet", "forget");
     app.act("forget", "");
+    app.vault.commit(online(1, true)).unwrap();
     app.vault.commit(add("New", Chain::Bitcoin, BTC)).unwrap();
     app.visit(Route::Account(1));
     assert!(app.loaded(&started, Ok(page(0..3, false))).is_empty());
@@ -231,6 +232,7 @@ fn another_tab_takes_them_away_too() {
         let disk = Memory::default();
         let mut one = App::new(disk.clone(), NOW);
         let savings = add("Savings", Chain::Bitcoin, BTC);
+        one.vault.commit(online(1, true)).unwrap();
         one.vault.commit(savings).unwrap();
         load_examples(&mut one, 1, true);
         one.act("transaction", &id(1));
@@ -250,6 +252,7 @@ fn another_tab_takes_them_away_too() {
     let (mut one, mut two) = tabs();
     two.act("sheet", "forget");
     two.act("forget", "");
+    two.vault.commit(online(1, true)).unwrap();
     two.vault.commit(add("New", Chain::Bitcoin, BTC)).unwrap();
     one.changed_elsewhere(true);
     assert!(one.activities.is_empty() && one.sheet.is_none());
@@ -258,6 +261,7 @@ fn another_tab_takes_them_away_too() {
     let (mut one, mut two) = tabs();
     two.act("sheet", "forget");
     two.act("forget", "");
+    two.vault.commit(online(1, true)).unwrap();
     two.vault.commit(add("New", Chain::Bitcoin, OTHER)).unwrap();
     one.act("close", "");
     one.act("hide", "");
@@ -271,6 +275,7 @@ fn transactions_are_never_saved() {
     let disk = Memory::default();
     let mut app = App::new(disk.clone(), NOW);
     let savings = add("Savings", Chain::Bitcoin, BTC);
+    app.vault.commit(online(1, true)).unwrap();
     app.vault.commit(savings).unwrap();
     let before = disk.text();
     load_examples(&mut app, 1, true);

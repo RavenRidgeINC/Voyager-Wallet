@@ -7,6 +7,7 @@ pub enum Route {
     Home,
     Account(u32),
     Add,
+    NewWallet,
     Sample,
     /// The sample accounts are numbered from one.
     SampleAccount(u32),
@@ -22,6 +23,7 @@ impl Route {
             [""] => Self::Home,
             ["account", id] => Self::Account(number(id)?),
             ["add"] => Self::Add,
+            ["new-wallet"] => Self::NewWallet,
             ["sample"] => Self::Sample,
             ["sample", "account", id] => {
                 Self::SampleAccount(number(id).filter(|id| *id as usize <= SAMPLE_ACCOUNTS.len())?)
@@ -37,6 +39,7 @@ impl Route {
             Self::Home => "#/".into(),
             Self::Account(id) => format!("#/account/{id}"),
             Self::Add => "#/add".into(),
+            Self::NewWallet => "#/new-wallet".into(),
             Self::Sample => "#/sample".into(),
             Self::SampleAccount(id) => format!("#/sample/account/{id}"),
             Self::Send => "#/sample/send".into(),
@@ -57,7 +60,7 @@ impl Route {
     pub fn rank(self) -> u8 {
         match self {
             Self::Home => 0,
-            Self::Account(_) | Self::Add | Self::Sample => 1,
+            Self::Account(_) | Self::Add | Self::NewWallet | Self::Sample => 1,
             Self::SampleAccount(_) => 2,
             Self::Send => 3,
             Self::Review => 4,
@@ -96,7 +99,7 @@ impl Route {
 
     /// Somebody may be typing here, so nothing in the background redraws it.
     pub fn form(self) -> bool {
-        matches!(self, Self::Add | Self::Send)
+        matches!(self, Self::Add | Self::NewWallet | Self::Send)
     }
 
     /// The two pages with a list of accounts.
@@ -110,6 +113,7 @@ impl Route {
             Self::Home => "Voyager Wallet",
             Self::Account(_) => "Account, Voyager Wallet",
             Self::Add => "Add account, Voyager Wallet",
+            Self::NewWallet => "New wallet, Voyager Wallet",
             Self::Sample => "Sample wallet, Voyager Wallet",
             Self::SampleAccount(_) => "Sample account, Voyager Wallet",
             Self::Send => "Send in the sample wallet, Voyager Wallet",
@@ -135,6 +139,7 @@ mod tests {
             Route::Home,
             Route::Account(7),
             Route::Add,
+            Route::NewWallet,
             Route::Sample,
             Route::SampleAccount(6),
             Route::Send,
@@ -154,6 +159,7 @@ mod tests {
         // The ways through the app, each step further in.
         for way in [
             &[Route::Home, Route::Add][..],
+            &[Route::Home, Route::NewWallet],
             &[Route::Home, Route::Account(3)],
             &[
                 Route::Home,
@@ -185,6 +191,7 @@ mod tests {
             "#/sample/account/7",
             "#/0x00000000000000000000000000000000000a11ce",
             "#/add/",
+            "#/new-wallet/1",
         ] {
             assert_eq!(Route::parse(hash), None, "{hash}");
         }

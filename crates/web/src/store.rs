@@ -1,14 +1,20 @@
-//! Accounts saved in this browser. What comes back from storage is checked like a file from a stranger.
+//! Wallets and their accounts, saved in this browser. What comes back from storage is checked like a file from a stranger.
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 use std::collections::{HashMap, HashSet};
 use voyager_core::{Balance, Chain, validate};
 use voyager_formats::{Likeness, Snapshot, compare, normalize};
 
-/// A new format gets a new number here and in `Saved::version`.
+/// The one place for everything, whatever the format. A new format gets a new `VERSION` and keeps this name: one write
+/// moves everything over, and an older Voyager finds data it can't read and leaves it alone.
 pub const KEY: &str = "voyager-wallet-1";
-const VERSION: u8 = 1;
+const VERSION: u8 = 2;
 const MAX_BYTES: usize = 256 * 1024;
+/// In all wallets together.
 pub const MAX_ACCOUNTS: usize = 100;
+pub const MAX_WALLETS: usize = 20;
+/// What the accounts of a Voyager without wallets are in.
+pub const FIRST_WALLET: &str = "My wallet";
 pub const MAX_NAME: usize = 24;
 const MAX_TIME: u64 = 253_402_300_799;
 const MAX_ID: u32 = 1_000_000_000;
@@ -83,17 +89,64 @@ pub fn checkable(chain: Chain) -> bool {
     !matches!(chain, Chain::Solana | Chain::Monero)
 }
 
-#[derive(Clone, Debug, Default, Eq, PartialEq)]
+/// A named group of accounts. It has no keys.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Wallet {
+    /// Never used twice.
+    pub id: u32,
+    pub name: String,
+    /// Whether public services may be asked about its accounts.
+    pub online: bool,
+    pub accounts: Vec<Account>,
+}
+
+impl Wallet {
+    /// The network's name, with a number if it is taken.
+    pub fn free_name(&self, chain: Chain) -> String {
+        let taken = |name: &str| self.accounts.iter().any(|account| account.name == name);
+        let mut name = chain.name().to_owned();
+        let mut number = 1;
+        while taken(&name) {
+            number += 1;
+            name = format!("{} {number}", chain.name());
+        }
+        name
+    }
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Store {
     pub hidden: bool,
-    pub accounts: Vec<Account>,
+    /// There is always one.
+    pub wallets: Vec<Wallet>,
+    /// The wallet that was opened last, in any tab.
+    pub last: u32,
     /// Numbers are never used twice, so an old link or a late answer can't reach another account.
     next: u32,
+    next_wallet: u32,
+}
+
+impl Default for Store {
+    fn default() -> Self {
+        Self {
+            hidden: false,
+            wallets: vec![Wallet {
+                id: 1,
+                name: FIRST_WALLET.into(),
+                online: false,
+                accounts: Vec::new(),
+            }],
+            last: 1,
+            next: 0,
+            next_wallet: 1,
+        }
+    }
 }
 
 #[derive(Clone, Debug)]
 pub enum Change {
     Add {
+        wallet: u32,
         name: String,
         chain: Chain,
         address: Option<String>,
@@ -113,28 +166,56 @@ pub enum Change {
     },
     Fail(u32, Option<String>),
     Hide(bool),
+    NewWallet {
+        name: String,
+        online: bool,
+    },
+    /// Only what somebody changed, so an old form takes nothing back that another tab did.
+    EditWallet {
+        id: u32,
+        name: Option<String>,
+        online: Option<bool>,
+    },
+    RemoveWallet(u32),
+    Open(u32),
 }
 
-impl Change {
-    /// The number of the account this is about, if it exists already.
-    fn account(&mut self) -> Option<&mut u32> {
-        match self {
-            Self::Rename(id, _) | Self::Remove(id) | Self::Read { id, .. } | Self::Fail(id, _) => {
-                Some(id)
-            }
-            Self::Add { .. } | Self::Hide(_) => None,
-        }
+/// The numbers that changes of this tab got when another tab was quicker. Zero is nothing.
+#[derive(Default)]
+struct Moved {
+    accounts: HashMap<u32, u32>,
+    wallets: HashMap<u32, u32>,
+}
+
+impl Moved {
+    /// Points this change where it was meant to go.
+    fn aim(&self, change: &mut Change) {
+        let (map, id) = match change {
+            Change::Rename(id, _)
+            | Change::Remove(id)
+            | Change::Read { id, .. }
+            | Change::Fail(id, _) => (&self.accounts, id),
+            Change::Add { wallet: id, .. }
+            | Change::EditWallet { id, .. }
+            | Change::RemoveWallet(id)
+            | Change::Open(id) => (&self.wallets, id),
+            Change::Hide(_) | Change::NewWallet { .. } => return,
+        };
+        *id = map.get(id).copied().unwrap_or(*id);
     }
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum Refused {
-    /// The name of the account that already has this address.
-    Duplicate(String),
+    /// The name of the account that already has this address, and of its wallet if that is another one.
+    Duplicate(String, Option<String>),
     Full,
+    ManyWallets,
+    /// The only wallet stays.
+    LastWallet,
     BadName,
     BadAddress,
-    /// The account is gone or another one.
+    /// The account or wallet is gone or another one.
     Outdated,
     /// The account has a newer balance.
     Newer,
@@ -143,50 +224,78 @@ pub enum Refused {
 }
 
 impl Store {
-    pub fn account(&self, id: u32) -> Option<&Account> {
-        self.accounts.iter().find(|account| account.id == id)
+    pub fn wallet(&self, id: u32) -> Option<&Wallet> {
+        self.wallets.iter().find(|wallet| wallet.id == id)
     }
 
-    /// The account and its number after the change.
+    fn all(&self) -> impl Iterator<Item = (&Wallet, &Account)> {
+        let wallets = self.wallets.iter();
+        wallets.flat_map(|wallet| wallet.accounts.iter().map(move |account| (wallet, account)))
+    }
+
+    /// In whatever wallet it is.
+    pub fn account(&self, id: u32) -> Option<&Account> {
+        self.home_of(id)?
+            .accounts
+            .iter()
+            .find(|account| account.id == id)
+    }
+
+    /// The wallet of this account.
+    pub fn home_of(&self, id: u32) -> Option<&Wallet> {
+        let mut all = self.all();
+        all.find(|(_, account)| account.id == id)
+            .map(|(wallet, _)| wallet)
+    }
+
+    /// Accounts in all wallets.
+    pub fn count(&self) -> usize {
+        self.all().count()
+    }
+
+    /// The account and its number after the change, or the number of the wallet it was about.
     pub fn apply(&mut self, change: Change) -> Result<u32, Refused> {
         match change {
             Change::Add {
+                wallet,
                 name,
                 chain,
                 address,
                 reading,
             } => {
-                if self.accounts.len() >= MAX_ACCOUNTS || self.next >= MAX_ID {
+                if self.count() >= MAX_ACCOUNTS || self.next >= MAX_ID {
                     return Err(Refused::Full);
                 }
                 if let Some(address) = &address {
                     if normalize(chain, address).as_ref() != Some(address) {
                         return Err(Refused::BadAddress);
                     }
-                    if let Some(twin) = self.holder(chain, address) {
-                        return Err(Refused::Duplicate(twin.name.clone()));
+                    if let Some((home, twin)) = self.holder(chain, address) {
+                        let other = (home.id != wallet).then(|| home.name.clone());
+                        return Err(Refused::Duplicate(twin.name.clone(), other));
                     }
                 } else if reading.is_none() {
                     return Err(Refused::BadAddress);
                 }
+                let next = self.next + 1;
+                let home = self.find_wallet(wallet)?;
                 let name = match tidy(&name) {
-                    name if name.is_empty() => self.free_name(chain),
+                    name if name.is_empty() => home.free_name(chain),
                     name if good_name(&name) => name,
                     _ => return Err(Refused::BadName),
                 };
-                let id = self.next + 1;
-                self.next = id;
                 // The newest comes first, where it is seen at once.
                 let account = Account {
-                    id,
+                    id: next,
                     name,
                     chain,
                     address,
                     reading,
                     failed: false,
                 };
-                self.accounts.insert(0, account);
-                Ok(id)
+                home.accounts.insert(0, account);
+                self.next = next;
+                Ok(next)
             }
             Change::Rename(id, name) => {
                 let name = tidy(&name);
@@ -198,7 +307,9 @@ impl Store {
             }
             Change::Remove(id) => {
                 self.find(id)?;
-                self.accounts.retain(|account| account.id != id);
+                for wallet in &mut self.wallets {
+                    wallet.accounts.retain(|account| account.id != id);
+                }
                 Ok(id)
             }
             Change::Read {
@@ -234,19 +345,76 @@ impl Store {
                 self.hidden = hidden;
                 Ok(0)
             }
+            Change::NewWallet { name, online } => {
+                if self.wallets.len() >= MAX_WALLETS || self.next_wallet >= MAX_ID {
+                    return Err(Refused::ManyWallets);
+                }
+                let name = match tidy(&name) {
+                    name if name.is_empty() => self.free_wallet_name(),
+                    name if good_name(&name) => name,
+                    _ => return Err(Refused::BadName),
+                };
+                self.next_wallet += 1;
+                let id = self.next_wallet;
+                self.wallets.push(Wallet {
+                    id,
+                    name,
+                    online,
+                    accounts: Vec::new(),
+                });
+                self.last = id;
+                Ok(id)
+            }
+            Change::EditWallet { id, name, online } => {
+                let name = name.map(|name| tidy(&name));
+                if name.as_ref().is_some_and(|name| !good_name(name)) {
+                    return Err(Refused::BadName);
+                }
+                let wallet = self.find_wallet(id)?;
+                wallet.name = name.unwrap_or_else(|| wallet.name.clone());
+                wallet.online = online.unwrap_or(wallet.online);
+                Ok(id)
+            }
+            Change::RemoveWallet(id) => {
+                self.find_wallet(id)?;
+                if self.wallets.len() == 1 {
+                    return Err(Refused::LastWallet);
+                }
+                let at = self.wallets.iter().position(|wallet| wallet.id == id);
+                let at = at.ok_or(Refused::Outdated)?;
+                self.wallets.remove(at);
+                if self.last == id {
+                    // The one that takes its place, or the one before.
+                    self.last = self.wallets[at.min(self.wallets.len() - 1)].id;
+                }
+                Ok(id)
+            }
+            Change::Open(id) => {
+                self.find_wallet(id)?;
+                self.last = id;
+                Ok(id)
+            }
         }
     }
 
+    fn find_wallet(&mut self, id: u32) -> Result<&mut Wallet, Refused> {
+        let mut wallets = self.wallets.iter_mut();
+        wallets
+            .find(|wallet| wallet.id == id)
+            .ok_or(Refused::Outdated)
+    }
+
     fn find(&mut self, id: u32) -> Result<&mut Account, Refused> {
-        let mut accounts = self.accounts.iter_mut();
-        accounts
+        let wallets = self.wallets.iter_mut();
+        wallets
+            .flat_map(|wallet| &mut wallet.accounts)
             .find(|account| account.id == id)
             .ok_or(Refused::Outdated)
     }
 
-    /// Who has this address already. Letter case does not make a second account.
-    pub fn holder(&self, chain: Chain, address: &str) -> Option<&Account> {
-        self.accounts.iter().find(|account| {
+    /// Who has this address already, in any wallet. Letter case does not make a second account.
+    pub fn holder(&self, chain: Chain, address: &str) -> Option<(&Wallet, &Account)> {
+        self.all().find(|(_, account)| {
             account.chain == chain
                 && account
                     .address
@@ -255,20 +423,15 @@ impl Store {
         })
     }
 
-    /// The network's name, with a number if it is taken.
-    pub fn free_name(&self, chain: Chain) -> String {
-        let taken = |name: &str| self.accounts.iter().any(|account| account.name == name);
-        let mut name = chain.name().to_owned();
-        let mut number = 1;
-        while taken(&name) {
-            number += 1;
-            name = format!("{} {number}", chain.name());
-        }
-        name
+    /// `Wallet 2`, or the next number that is free.
+    pub fn free_wallet_name(&self) -> String {
+        let taken = |name: &String| self.wallets.iter().any(|wallet| wallet.name == *name);
+        let mut names = (2..).map(|number| format!("Wallet {number}"));
+        names.find(|name| !taken(name)).unwrap_or_default()
     }
 
     pub fn print(&self) -> String {
-        let accounts = self.accounts.iter().map(|account| SavedAccount {
+        let account = |account: &Account| SavedAccount {
             id: account.id,
             name: account.name.clone(),
             chain: account.chain.id().into(),
@@ -293,12 +456,20 @@ impl Store {
                     })
                     .collect(),
             }),
+        };
+        let wallets = self.wallets.iter().map(|wallet| SavedWallet {
+            id: wallet.id,
+            name: wallet.name.clone(),
+            online: wallet.online.into(),
+            accounts: wallet.accounts.iter().map(account).collect(),
         });
         let saved = Saved {
             version: VERSION,
             hidden: self.hidden,
             next: self.next,
-            accounts: accounts.collect(),
+            next_wallet: self.next_wallet,
+            open: self.last,
+            wallets: wallets.collect(),
         };
         serde_json::to_string(&saved).unwrap_or_default()
     }
@@ -308,48 +479,102 @@ impl Store {
         if text.len() > MAX_BYTES {
             return None;
         }
-        let saved: Saved = serde_json::from_str(text).ok()?;
-        if saved.version != VERSION || saved.accounts.len() > MAX_ACCOUNTS || saved.next > MAX_ID {
+        // The rest refuses fields it doesn't know, so the version is read first.
+        let saved = match serde_json::from_str::<Version>(text).ok()?.version {
+            // Accounts from before there were wallets. Every tab reads them the same way, and nothing is written.
+            1 => {
+                let old: SavedFirst = serde_json::from_str(text).ok()?;
+                Saved {
+                    version: VERSION,
+                    hidden: old.hidden,
+                    next: old.next,
+                    next_wallet: 1,
+                    open: 1,
+                    wallets: vec![SavedWallet {
+                        id: 1,
+                        name: FIRST_WALLET.into(),
+                        online: false.into(),
+                        accounts: old.accounts,
+                    }],
+                }
+            }
+            VERSION => serde_json::from_str(text).ok()?,
+            _ => return None,
+        };
+        if !(1..=MAX_WALLETS).contains(&saved.wallets.len())
+            || saved.next > MAX_ID
+            || saved.next_wallet > MAX_ID
+        {
             return None;
         }
         let mut store = Self {
             hidden: saved.hidden,
-            accounts: Vec::new(),
+            wallets: Vec::new(),
+            last: saved.open,
             next: saved.next,
+            next_wallet: saved.next_wallet,
         };
         let mut seen = HashSet::new();
-        for saved in saved.accounts {
-            let chain = Chain::parse(&saved.chain)?;
-            let fits = match &saved.address {
-                Some(address) => {
-                    normalize(chain, address).as_ref() == Some(address)
-                        && store.holder(chain, address).is_none()
-                }
-                None => saved.reading.is_some(),
-            };
+        for saved in saved.wallets {
             let named = good_name(&saved.name) && one_line(&saved.name) == saved.name;
-            if !fits || !named || saved.id == 0 || saved.id > store.next || !seen.insert(saved.id) {
+            let known = saved.id > 0 && saved.id <= store.next_wallet;
+            if !named || !known || store.wallet(saved.id).is_some() {
                 return None;
             }
-            let reading = match saved.reading {
-                Some(reading) => Some(reading.check(chain)?),
-                None => None,
-            };
-            // Earlier versions kept characters nobody can see. They are no reason to refuse all accounts.
             let name = match tidy(&saved.name) {
-                name if name.is_empty() => store.free_name(chain),
+                name if name.is_empty() => store.free_wallet_name(),
                 name => name,
             };
-            store.accounts.push(Account {
+            store.wallets.push(Wallet {
                 id: saved.id,
                 name,
-                chain,
-                address: saved.address,
-                reading,
-                failed: saved.failed,
+                // Missing or anything else is not online.
+                online: saved.online == Value::Bool(true),
+                accounts: Vec::new(),
             });
+            for account in saved.accounts {
+                let account = store.check(account)?;
+                if !seen.insert(account.id) || seen.len() > MAX_ACCOUNTS {
+                    return None;
+                }
+                store.wallets.last_mut()?.accounts.push(account);
+            }
         }
+        store.wallet(store.last)?;
         Some(store)
+    }
+
+    /// One account of the wallet that is read last.
+    fn check(&self, saved: SavedAccount) -> Option<Account> {
+        let chain = Chain::parse(&saved.chain)?;
+        let fits = match &saved.address {
+            Some(address) => {
+                normalize(chain, address).as_ref() == Some(address)
+                    && self.holder(chain, address).is_none()
+            }
+            None => saved.reading.is_some(),
+        };
+        let named = good_name(&saved.name) && one_line(&saved.name) == saved.name;
+        if !fits || !named || saved.id == 0 || saved.id > self.next {
+            return None;
+        }
+        let reading = match saved.reading {
+            Some(reading) => Some(reading.check(chain)?),
+            None => None,
+        };
+        // Earlier versions kept characters nobody can see. They are no reason to refuse all accounts.
+        let name = match tidy(&saved.name) {
+            name if name.is_empty() => self.wallets.last()?.free_name(chain),
+            name => name,
+        };
+        Some(Account {
+            id: saved.id,
+            name,
+            chain,
+            address: saved.address,
+            reading,
+            failed: saved.failed,
+        })
     }
 }
 
@@ -398,12 +623,41 @@ pub fn good_name(name: &str) -> bool {
     !name.is_empty() && name.chars().count() <= MAX_NAME && !name.chars().any(char::is_control)
 }
 
+#[derive(Deserialize)]
+struct Version {
+    version: u8,
+}
+
+/// Version 1, before there were wallets.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SavedFirst {
+    #[serde(rename = "version")]
+    _version: u8,
+    hidden: bool,
+    next: u32,
+    accounts: Vec<SavedAccount>,
+}
+
 #[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 struct Saved {
     version: u8,
     hidden: bool,
     next: u32,
+    next_wallet: u32,
+    open: u32,
+    wallets: Vec<SavedWallet>,
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct SavedWallet {
+    id: u32,
+    name: String,
+    /// Only `true` is online. Whatever else is there is no reason to lose the accounts.
+    #[serde(default)]
+    online: Value,
     accounts: Vec<SavedAccount>,
 }
 
@@ -490,12 +744,18 @@ pub enum Trouble {
     Unreadable,
 }
 
-/// The saved accounts plus the changes the browser would not save.
+/// The saved wallets plus the changes the browser would not save, as one tab sees them.
 pub struct Vault<D> {
     disk: D,
     pub store: Store,
     pub trouble: Option<Trouble>,
-    /// With the number of the account each change was about.
+    /// The wallet that is open in this tab. Another tab may have another one.
+    pub open: u32,
+    /// The wallet that was open is gone. Whatever was on screen for it has to go.
+    pub moved_on: bool,
+    /// Going online was not saved, so the wallet stayed offline.
+    pub held_back: bool,
+    /// With the number of the account or wallet each change was about.
     pending: Vec<(Change, u32)>,
     /// Something was stored the last time this tab looked.
     stored: bool,
@@ -507,27 +767,39 @@ impl<D: Disk> Vault<D> {
             disk,
             store: Store::default(),
             trouble: None,
+            open: 0,
+            moved_on: false,
+            held_back: false,
             pending: Vec::new(),
             stored: false,
         };
         vault.reload();
+        vault.open = vault.store.last;
+        vault.moved_on = false;
         vault
+    }
+
+    /// Whether anything was ever chosen or added here, saved or not.
+    pub fn started(&self) -> bool {
+        self.stored || !self.pending.is_empty()
     }
 
     /// Reads storage again. Another tab may have changed it.
     pub fn reload(&mut self) {
-        if let Ok(store) = self.fresh() {
+        if let Ok((store, _)) = self.fresh() {
             self.store = store;
         }
     }
 
-    fn fresh(&mut self) -> Result<Store, Refused> {
+    fn fresh(&mut self) -> Result<(Store, Moved), Refused> {
         let text = self.disk.read();
         if let Ok(text) = &text
             && std::mem::replace(&mut self.stored, text.is_some())
             && text.is_none()
         {
             self.give_up();
+            // Even a wallet with the same number is another one now.
+            (self.open, self.moved_on) = (0, true);
         }
         let mut store = match text {
             Ok(None) => Store::default(),
@@ -547,38 +819,47 @@ impl<D: Disk> Vault<D> {
         if self.trouble == Some(Trouble::Unreadable) {
             self.trouble = None;
         }
-        // Another tab may have given the number of an account that is still waiting here to another one.
-        let mut moved = HashMap::new();
+        // Another tab may have given the number of an account or wallet that is still waiting here to another one.
+        let mut moved = Moved::default();
         for (change, id) in &mut self.pending {
-            if let Some(aim) = change.account() {
-                *aim = moved.get(aim).copied().unwrap_or(*aim);
-            }
+            moved.aim(change);
             let applied = store.apply(change.clone());
-            let twin = |chain, address: &str| store.holder(chain, address).map(|twin| twin.id);
-            let new = match (&*change, applied) {
-                (_, Ok(new)) => Some(new),
-                (
-                    Change::Add {
-                        chain,
-                        address: Some(address),
-                        ..
-                    },
-                    _,
-                ) => twin(*chain, address),
-                // The account was removed elsewhere.
-                _ => None,
-            };
-            if let Some(new) = new {
-                moved.insert(*id, new);
-                *id = new;
+            match change {
+                Change::Add {
+                    wallet,
+                    chain,
+                    address,
+                    ..
+                } => {
+                    // The same account, added to the same wallet elsewhere, takes the changes that wait for it.
+                    let twin = || {
+                        let (home, twin) = store.holder(*chain, address.as_deref()?)?;
+                        (home.id == *wallet).then_some(twin.id)
+                    };
+                    let new = applied.ok().or_else(twin).unwrap_or(0);
+                    moved.accounts.insert(*id, new);
+                    *id = new;
+                }
+                Change::NewWallet { .. } => {
+                    let new = applied.unwrap_or(0);
+                    moved.wallets.insert(*id, new);
+                    *id = new;
+                }
+                // What it was about may be gone. Then there is nothing to do.
+                _ => {}
             }
         }
-        Ok(store)
+        self.open = moved.wallets.get(&self.open).copied().unwrap_or(self.open);
+        if store.wallet(self.open).is_none() {
+            (self.open, self.moved_on) = (store.last, true);
+        }
+        Ok((store, moved))
     }
 
     /// Applies one change to what is stored now, not to what this tab remembers.
-    pub fn commit(&mut self, change: Change) -> Result<u32, Refused> {
-        let mut store = self.fresh()?;
+    pub fn commit(&mut self, mut change: Change) -> Result<u32, Refused> {
+        let (mut store, moved) = self.fresh()?;
+        moved.aim(&mut change);
         let result = store.apply(change.clone());
         self.store = store;
         let id = result?;
@@ -589,7 +870,7 @@ impl<D: Disk> Vault<D> {
 
     /// Tries the changes that were not saved once more.
     pub fn save_again(&mut self) {
-        if let Ok(store) = self.fresh() {
+        if let Ok((store, _)) = self.fresh() {
             self.store = store;
             if !self.pending.is_empty() {
                 self.save();
@@ -600,6 +881,7 @@ impl<D: Disk> Vault<D> {
     /// Everything was forgotten elsewhere, or the page closes. What was never saved is not saved later either.
     pub fn give_up(&mut self) {
         self.pending.clear();
+        self.held_back = false;
         if self.trouble == Some(Trouble::Unsaved) {
             self.trouble = None;
         }
@@ -609,20 +891,42 @@ impl<D: Disk> Vault<D> {
         if self.disk.write(&self.store.print()).is_ok() {
             self.pending.clear();
             self.trouble = None;
+            self.held_back = false;
             self.stored = true;
         } else if self.trouble != Some(Trouble::Blocked) {
             self.trouble = Some(Trouble::Unsaved);
+            self.stay_offline();
+        }
+    }
+
+    /// A wallet is online only once that is saved. Other tabs and the next visit go by what is stored.
+    fn stay_offline(&mut self) {
+        for (change, id) in &mut self.pending {
+            let asked = match change {
+                Change::NewWallet { online, .. } => std::mem::take(online),
+                Change::EditWallet { online, .. } if *online == Some(true) => {
+                    *online = None;
+                    true
+                }
+                _ => false,
+            };
+            if asked && let Ok(wallet) = self.store.find_wallet(*id) {
+                wallet.online = false;
+                self.held_back = true;
+            }
         }
     }
 
     /// Removes everything Voyager stored. False if the browser refused.
     pub fn forget(&mut self) -> bool {
         self.pending.clear();
+        self.held_back = false;
         let cleared = self.disk.clear().is_ok();
         if cleared {
             self.trouble = None;
         }
         self.reload();
+        (self.open, self.moved_on) = (self.store.last, false);
         cleared
     }
 }

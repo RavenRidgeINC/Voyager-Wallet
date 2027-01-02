@@ -6,7 +6,7 @@ mod planets;
 mod sheet;
 mod stage;
 
-use js_sys::{Function, Reflect, Uint8Array};
+use js_sys::{Array, Function, Reflect, Uint8Array};
 use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap};
 use std::rc::Rc;
@@ -76,6 +76,8 @@ struct Ui {
     trigger: Option<Place>,
     /// Steps since Voyager was opened in this tab. Back leaves the page only at zero.
     depth: u32,
+    /// The wallet that this step of the history names, for when the page is loaded again.
+    kept: u32,
     /// When the browser was asked to go back. Nothing is here once it did.
     stepped: Option<f64>,
     scrolls: HashMap<u32, f64>,
@@ -129,9 +131,8 @@ pub fn start() {
         return;
     };
     let history = window().history().ok();
-    let depth = history
-        .as_ref()
-        .and_then(|history| history.state().ok()?.as_f64());
+    let state = history.as_ref().and_then(|history| history.state().ok());
+    let (depth, wallet) = state.map_or((None, None), |state| remembered(&state));
     if let Some(history) = history {
         let _ = history.set_scroll_restoration(web_sys::ScrollRestoration::Manual);
     }
@@ -146,7 +147,8 @@ pub fn start() {
         was_open: false,
         hints: BTreeMap::new(),
         trigger: None,
-        depth: depth.unwrap_or(0.0) as u32,
+        depth: depth.unwrap_or(0),
+        kept: 0,
         stepped: None,
         scrolls: HashMap::new(),
         requests: Vec::new(),
@@ -167,8 +169,13 @@ pub fn start() {
     });
     if let Ok(mut ui) = ui.try_borrow_mut() {
         let route = here().unwrap_or(Route::Home);
+        // The wallet this tab had before it was loaded again.
+        if let Some(wallet) = wallet {
+            ui.app.reopen(wallet);
+        }
         ui.frame = Some(frame.into_js_value().unchecked_into());
         ui.show(route, true, false, false);
+        ui.keep();
     }
     listen_to(&ui, &root);
 }
@@ -322,11 +329,12 @@ fn listen_to(ui: &Shared, root: &Element) {
     }
     on(&window(), "popstate", |ui, event| {
         ui.stepped = None;
-        let state = event
-            .dyn_ref::<PopStateEvent>()
-            .and_then(|event| event.state().as_f64());
+        let state = event.dyn_ref::<PopStateEvent>().map(PopStateEvent::state);
+        let depth = state.and_then(|state| remembered(&state).0);
         let link = here();
-        let (depth, route) = (state.unwrap_or(0.0) as u32, link.unwrap_or(Route::Home));
+        let (depth, route) = (depth.unwrap_or(0), link.unwrap_or(Route::Home));
+        // This step of the history may name a wallet that isn't open any more.
+        ui.kept = 0;
         // `Up` has shown this page already.
         if (depth, route) != (ui.depth, ui.app.route) {
             // Some browsers move the page themselves while a finger swipes back.
@@ -512,6 +520,7 @@ fn run(shared: &Shared, effects: Vec<Effect>) {
             None => lines.push(vec![job]),
         }
     }
+    ui.keep();
     ui.ask();
     let sketching = ui.hand == 0 && ui.awaited().is_some();
     drop(ui);
@@ -591,7 +600,7 @@ async fn check(ui: Shared, jobs: Vec<Job>) {
         let mut request = async |url: &str, body: Option<Value>| {
             ask(&ui, &job, (url, body), fetch::BALANCE, &mut reason).await
         };
-        let wanted = ui.try_borrow().is_ok_and(|ui| ui.app.wanted(&job));
+        let wanted = ui.try_borrow_mut().is_ok_and(|mut ui| ui.app.wanted(&job));
         if !wanted {
             continue;
         }
@@ -728,11 +737,28 @@ impl Ui {
         self.scrolls.insert(self.depth, scroll());
     }
 
+    /// What the browser keeps with this step of its history: its depth and the wallet of this tab.
+    fn state(&self) -> JsValue {
+        Array::of2(&self.depth.into(), &self.app.vault.open.into()).into()
+    }
+
+    /// Writes the wallet down once it is another one. A step back on its way would put it in the wrong place.
+    fn keep(&mut self) {
+        if self.kept == self.app.vault.open || self.stepping() {
+            return;
+        }
+        if let Ok(history) = window().history()
+            && history.replace_state(&self.state(), "").is_ok()
+        {
+            self.kept = self.app.vault.open;
+        }
+    }
+
     fn link(&self, route: Route, replace: bool) {
         let Ok(history) = window().history() else {
             return;
         };
-        let (state, link) = (JsValue::from(self.depth), route.hash());
+        let (state, link) = (self.state(), route.hash());
         let _ = if replace {
             history.replace_state_with_url(&state, "", Some(&link))
         } else {
@@ -802,7 +828,7 @@ impl Ui {
         if new {
             self.patch(html, why == Why::Check);
         }
-        let renaming = background && self.app.sheet == Some(Sheet::Rename);
+        let renaming = background && matches!(self.app.sheet, Some(Sheet::Rename | Sheet::Wallet));
         let open = self.dialog.open();
         match panel {
             Some(panel) if !open || (panel.html != self.drawn_sheet && !renaming) => {
@@ -880,7 +906,9 @@ impl Ui {
             let before = look.height();
             look.sheet.set_inner_html(&panel.html);
             self.drawn_sheet = panel.html;
-            self.hints.remove("rename");
+            for hint in ["rename", "online", "wallet"] {
+                self.hints.remove(hint);
+            }
             look.slides.set(panel.slides);
             for (class, on) in [("menu", panel.menu), ("slides", panel.slides)] {
                 let _ = look.sheet.class_list().toggle_with_force(class, on);
@@ -894,7 +922,8 @@ impl Ui {
         if !open {
             self.present(true);
         }
-        let input = find(&look.sheet, "input");
+        // Only a field that is all there is to do gets the keyboard at once.
+        let input = find(&look.sheet, "[data-f=rename]");
         focus(input.as_ref().unwrap_or(&look.sheet), false);
     }
 
@@ -1034,6 +1063,17 @@ fn document() -> Document {
 /// Unix seconds.
 fn now() -> u64 {
     (js_sys::Date::now() / 1000.0) as u64
+}
+
+/// The depth and wallet of a step of the history. Steps of a version without wallets have the depth alone.
+fn remembered(state: &JsValue) -> (Option<u32>, Option<u32>) {
+    let number = |value: JsValue| value.as_f64().map(|number| number as u32);
+    if Array::is_array(state) {
+        let state = Array::from(state);
+        (number(state.get(0)), number(state.get(1)))
+    } else {
+        (number(state.clone()), None)
+    }
 }
 
 fn here() -> Option<Route> {

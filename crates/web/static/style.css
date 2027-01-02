@@ -39,6 +39,9 @@ header{position:relative;z-index:1;color:#fff}
 .lead{position:relative;padding:18px var(--pad) 28px;max-width:1120px;margin:auto}
 .lead small{font-size:.875rem;color:var(--quiet);display:block}.lead small:has(button){display:flex;flex-wrap:wrap;column-gap:12px}.lead small button{color:#fff;margin:-12px 0}
 .lab{display:flex;align-items:center;gap:2px;color:var(--quiet);font-size:.875rem;height:32px}
+/* The line with the name of the open wallet. A long name goes on below. */
+.lab.wl{height:auto;min-height:32px;margin:-6px 0}.wl .pick{flex-wrap:wrap;column-gap:6px;color:#fff;min-width:0}.wl .pick b{min-width:0}.wl .car{display:inline;vertical-align:middle;margin-left:5px}.wl .state{color:var(--quiet);font-weight:400}.wl .eye{flex:none}
+.offline{display:flex;flex-wrap:wrap;align-items:baseline;column-gap:12px;padding-top:4px}
 .eye{display:grid;place-items:center;color:var(--mute)}.lab .eye{color:#fff}.eye .ic{width:20px;height:20px}
 .sum{font-size:3.125rem;letter-spacing:-1.4px;margin-bottom:2px}
 .tot{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 30px;font-size:1.8125rem;letter-spacing:-.7px;margin:3px 0 4px;padding-right:190px}
@@ -151,6 +154,8 @@ dialog::backdrop{background:none}
 @container(max-width:calc(14rem + 62px)){.item:has(.id)>.ic{display:none}}@container(max-width:calc(9.375rem + 46px)){.sheet .id canvas{display:none}}
 .line li{position:relative}.line li+li{margin-top:5px}.line b{font-weight:500}.line:has(li)>dt{flex:0 1 auto}.line:has(li)>dd{flex:none;max-width:60%}
 .note.made{margin:0 0 10px}
+.item>.nm{padding:6px 0}.fld+.opt{margin-top:8px}.sheetbody>.item+.btn{margin-top:14px}.sheet .txt.bad{margin-top:8px}
+.facts h3{font-size:.84375rem;font-weight:600;color:var(--mute);margin:14px 0 0}
 .reading{padding:8px 0;font-size:1rem;font-weight:500}.reading b{font-size:.9375rem}.reading p{margin:2px 0 6px;font-size:.875rem;font-weight:400;color:var(--mute)}
 .reading+.reading{margin-top:4px;padding-top:12px;border-top:1px solid var(--line)}
 .c{text-align:center}.qr{display:block;margin:6px auto 12px;width:216px;height:216px;border-radius:6px}
@@ -170,7 +175,7 @@ dialog::backdrop{background:none}
 .acts{gap:14px;margin-left:-13px;margin-top:18px}.act,.act.main{flex-direction:column;gap:6px;padding:0;border:0;background:none;font-size:.8125rem;font-weight:500;width:5rem;color:#fff}
 .act i{display:grid;place-items:center;width:50px;height:50px;border-radius:50%;border:1px solid #8fa9ee;background:var(--band);transition:background-color .12s}.act .ic{width:22px;height:22px}
 .act.main i{background:#fff;border-color:#fff;color:#0f3596}
-.bk{margin-top:-4px}.who h1{max-width:calc(100% - 128px)}.detail{width:88px;height:88px;top:20px}
+.bk{margin-top:-4px}.lab.wl{max-width:calc(100% - 96px)}.who h1{max-width:calc(100% - 128px)}.detail{width:88px;height:88px;top:20px}
 .lh{min-height:60px;gap:4px}.seg{gap:14px}.seg button{font-size:.9375rem}.lh>.txt{font-size:.875rem}
 .cols{display:none}.row{grid-template-columns:minmax(0,1fr) fit-content(66%);column-gap:4px;min-height:68px}.hit{inset:0 -10px}
 .end,.row:is(.has,.val) .amt{display:none}.row:is(.has,.val) .end,.sm{display:block}.row.val{min-height:58px}.row.multi{min-height:73px}.val small{line-height:1.35}

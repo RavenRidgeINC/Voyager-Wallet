@@ -11,8 +11,8 @@ use crate::reason::Reason;
 use crate::route::Route;
 use crate::sample::{self, SendForm};
 use crate::store::{
-    Account, Change, Disk, MAX_ACCOUNTS, MAX_NAME, Reading, Refused, Source, Store, Trouble, Vault,
-    good_name, tidy,
+    Account, Change, Disk, MAX_ACCOUNTS, MAX_NAME, MAX_WALLETS, Reading, Refused, Source, Store,
+    Trouble, Vault, Wallet, good_name, tidy,
 };
 use crate::text::esc;
 
@@ -94,6 +94,11 @@ pub enum Sheet {
     Reveal(u32),
     From,
     Coin,
+    /// The wallets to switch to.
+    Wallets,
+    /// The settings of the wallet that is open.
+    Wallet,
+    RemoveWallet,
 }
 
 impl Sheet {
@@ -116,6 +121,9 @@ impl Sheet {
             ("forget", None) => Self::Forget,
             ("from", None) => Self::From,
             ("coin", None) => Self::Coin,
+            ("wallets", None) => Self::Wallets,
+            ("wallet", None) => Self::Wallet,
+            ("remove-wallet", None) => Self::RemoveWallet,
             _ => return None,
         })
     }
@@ -165,6 +173,18 @@ pub struct NameForm {
     pub error: String,
 }
 
+/// The form for a new wallet, for the first one and for the settings of one.
+#[derive(Clone, Debug, Default)]
+pub struct WalletForm {
+    /// The wallet these settings are of.
+    pub id: u32,
+    pub name: String,
+    pub online: bool,
+    pub error: String,
+    /// Name and choice when the settings were opened. Only what differs is saved.
+    was: (String, bool),
+}
+
 pub struct App<D> {
     pub vault: Vault<D>,
     /// The made-up accounts, in the same form as the real ones.
@@ -176,6 +196,7 @@ pub struct App<D> {
     pub add: AddForm,
     pub file: FileForm,
     pub rename: NameForm,
+    pub wallet: WalletForm,
     pub send: SendForm,
     pub list: List,
     /// Coins that show who holds them.
@@ -197,7 +218,7 @@ pub struct App<D> {
     pub(crate) runs: u64,
 }
 
-const FIELDS: [&str; 5] = ["address", "name", "rename", "to", "amount"];
+const FIELDS: [&str; 6] = ["address", "name", "rename", "to", "amount", "wallet"];
 
 /// More than any field needs.
 const MAX_TEXT: usize = 1_000;
@@ -229,6 +250,7 @@ impl<D: Disk> App<D> {
             add: AddForm::default(),
             file: FileForm::default(),
             rename: NameForm::default(),
+            wallet: WalletForm::default(),
             send: SendForm::default(),
             list: List::default(),
             unfolded: BTreeSet::new(),
@@ -248,7 +270,60 @@ impl<D: Disk> App<D> {
         if self.route.sample() {
             &self.sample
         } else {
-            &self.vault.store.accounts
+            self.opened().map_or(&[], |wallet| &wallet.accounts)
+        }
+    }
+
+    /// The wallet that is open in this tab, whatever is on screen.
+    pub fn opened(&self) -> Option<&Wallet> {
+        self.vault.store.wallet(self.vault.open)
+    }
+
+    /// Whether public services may be asked about the wallet on screen.
+    pub fn online(&self) -> bool {
+        !self.route.sample() && self.opened().is_some_and(|wallet| wallet.online)
+    }
+
+    /// Whether nothing was ever chosen or added here, so the first wallet has to be set up.
+    pub fn needs_setup(&self) -> bool {
+        !self.route.sample()
+            && !self.vault.started()
+            && self.vault.trouble != Some(Trouble::Unreadable)
+    }
+
+    /// Whether this account is in the wallet that is open. Nothing is said about others.
+    pub(crate) fn here_in_wallet(&self, id: u32) -> bool {
+        let home = self.vault.store.home_of(id);
+        home.is_some_and(|wallet| wallet.id == self.vault.open)
+    }
+
+    /// Opens the wallet this tab had before it was loaded again, if it is still there.
+    pub fn reopen(&mut self, wallet: u32) {
+        if self.vault.store.wallet(wallet).is_some() {
+            self.vault.open = wallet;
+        }
+    }
+
+    /// Nothing that belongs to one wallet comes along to another one.
+    fn turned(&mut self) {
+        self.show_all();
+        self.add = AddForm::default();
+        self.file = FileForm::default();
+        self.rename = NameForm::default();
+        self.wallet = WalletForm::default();
+        (self.secret, self.alert, self.sheet) = (None, "", None);
+        self.vault.moved_on = false;
+    }
+
+    /// Opens another wallet and remembers it for the next visit.
+    fn switch(&mut self, wallet: u32) {
+        if self.vault.store.wallet(wallet).is_none() {
+            return;
+        }
+        self.vault.open = wallet;
+        self.turned();
+        if self.vault.store.last != wallet {
+            let _ = self.vault.commit(Change::Open(wallet));
         }
     }
 
@@ -317,6 +392,12 @@ impl<D: Disk> App<D> {
 
     /// Opens a page and returns the one that is really shown.
     pub fn visit(&mut self, route: Route) -> Route {
+        // The page of an account opens the wallet it is in.
+        let account = route.account().filter(|_| !route.sample());
+        let home = account.and_then(|id| Some(self.vault.store.home_of(id)?.id));
+        if let Some(home) = home.filter(|home| *home != self.vault.open) {
+            self.switch(home);
+        }
         self.sheet = None;
         self.secret = None;
         self.alert = "";
@@ -355,6 +436,19 @@ impl<D: Disk> App<D> {
                     error: String::new(),
                 };
             }
+            Sheet::Wallet => {
+                self.secret = None;
+                if let Some(wallet) = self.opened() {
+                    let (name, online) = (wallet.name.clone(), wallet.online);
+                    self.wallet = WalletForm {
+                        id: wallet.id,
+                        name: name.clone(),
+                        online,
+                        error: String::new(),
+                        was: (name, online),
+                    };
+                }
+            }
             _ => {}
         }
         self.sheet = Some(sheet);
@@ -376,6 +470,11 @@ impl<D: Disk> App<D> {
 
     /// A button with `data-act` and `data-id`.
     pub fn act(&mut self, act: &str, id: &str) -> Vec<Effect> {
+        // The button may be from a wallet that is gone by now.
+        if self.vault.moved_on {
+            self.turned();
+            return vec![Effect::Draw];
+        }
         let number = id.parse::<u32>().unwrap_or(0);
         self.alert = "";
         match act {
@@ -388,6 +487,9 @@ impl<D: Disk> App<D> {
                 // The browser's Back and Forward keep what was typed. This button starts over.
                 if route == Route::Add {
                     self.add = AddForm::default();
+                }
+                if route == Route::NewWallet {
+                    self.wallet = WalletForm::default();
                 }
                 vec![Effect::Go(route)]
             }
@@ -444,6 +546,13 @@ impl<D: Disk> App<D> {
                 self.check(&ids)
             }
             "remove" if self.sheet == Some(Sheet::Remove) => self.remove(),
+            "wallet" if self.sheet == Some(Sheet::Wallets) => {
+                self.vault.reload();
+                self.switch(number);
+                let name = self.opened().map_or("", |wallet| &wallet.name);
+                vec![Effect::Draw, Effect::Say(format!("{name} is open"))]
+            }
+            "remove-wallet" if self.sheet == Some(Sheet::RemoveWallet) => self.remove_wallet(),
             "activity" if self.sheet == Some(Sheet::Activity) => self.agree(),
             "latest" => self.load(false),
             "older" => self.load(true),
@@ -508,6 +617,10 @@ impl<D: Disk> App<D> {
         let Some(field) = FIELDS.into_iter().find(|known| *known == field) else {
             return Vec::new();
         };
+        if self.vault.moved_on {
+            self.turned();
+            return vec![Effect::Draw];
+        }
         let mut effects = Vec::new();
         let mut text = cut(value).to_owned();
         if inspect(&text).secret {
@@ -536,6 +649,10 @@ impl<D: Disk> App<D> {
                 self.rename.name = text;
                 self.rename.error.clear();
             }
+            "wallet" => {
+                self.wallet.name = text;
+                self.wallet.error.clear();
+            }
             "to" => self.send.enter_to(text, pasted),
             _ => self.send.enter_amount(text),
         }
@@ -553,13 +670,24 @@ impl<D: Disk> App<D> {
                 self.add.error.clear();
             }
             "sure" => self.send.confirm(checked),
+            "online" => {
+                self.wallet.online = value == "yes";
+                self.wallet.error.clear();
+            }
             _ => return Vec::new(),
         }
         vec![Effect::Hints]
     }
 
     pub fn submit(&mut self, form: &str) -> Vec<Effect> {
+        if self.vault.moved_on {
+            self.turned();
+            return vec![Effect::Draw];
+        }
         match form {
+            "setup" => self.set_up(),
+            "new-wallet" => self.new_wallet(),
+            "wallet" if self.sheet == Some(Sheet::Wallet) => self.save_wallet(),
             "add" => self.submit_add(),
             "rename" => self.submit_name(),
             "send" => match self.send.submit() {
@@ -572,11 +700,21 @@ impl<D: Disk> App<D> {
 
     /// The networks the address in the form belongs to, and whether it is saved on each already.
     pub fn options(&self) -> Vec<(Chain, bool)> {
-        let holder = |chain| self.vault.store.holder(chain, &self.add.saved_as(chain)?);
         let chains = self.add.found().chains.into_iter();
         chains
-            .map(|chain| (chain, holder(chain).is_some()))
+            .map(|chain| (chain, self.holder(chain).is_some()))
             .collect()
+    }
+
+    /// Who has the address in the form on this network.
+    fn holder(&self, chain: Chain) -> Option<(&Wallet, &Account)> {
+        self.vault.store.holder(chain, &self.add.saved_as(chain)?)
+    }
+
+    /// The name of the wallet that has it, if that is not the one that is open.
+    pub fn elsewhere(&self, chain: Chain) -> Option<&str> {
+        let (wallet, _) = self.holder(chain)?;
+        (wallet.id != self.vault.open).then_some(&wallet.name)
     }
 
     /// The network of the new account, once it is certain.
@@ -615,6 +753,7 @@ impl<D: Disk> App<D> {
             return vec![Effect::Hints, focus(wrong)];
         };
         let added = self.vault.commit(Change::Add {
+            wallet: self.vault.open,
             name: form.name.clone(),
             chain,
             address: form.saved_as(chain),
@@ -634,6 +773,105 @@ impl<D: Disk> App<D> {
                 }
             }
         }
+    }
+
+    /// The first wallet gets its choice.
+    fn set_up(&mut self) -> Vec<Effect> {
+        self.vault.reload();
+        // Another tab was quicker, and its choice stays.
+        if self.vault.started() {
+            return vec![Effect::Draw];
+        }
+        let _ = self.vault.commit(Change::EditWallet {
+            id: self.vault.open,
+            name: None,
+            online: Some(self.wallet.online),
+        });
+        vec![Effect::Draw]
+    }
+
+    fn new_wallet(&mut self) -> Vec<Effect> {
+        let added = self.vault.commit(Change::NewWallet {
+            name: self.wallet.name.clone(),
+            online: self.wallet.online,
+        });
+        match added {
+            Ok(id) => {
+                self.vault.open = id;
+                self.turned();
+                let name = self.opened().map_or("", |wallet| &wallet.name);
+                let said = format!("{name} added");
+                vec![self.home(), Effect::Say(said)]
+            }
+            Err(refused) => {
+                self.wallet.error = explain(&refused);
+                let unreadable = refused == Refused::Unreadable;
+                vec![if unreadable {
+                    Effect::Draw
+                } else {
+                    Effect::Hints
+                }]
+            }
+        }
+    }
+
+    fn save_wallet(&mut self) -> Vec<Effect> {
+        let form = &mut self.wallet;
+        let name = tidy(&form.name);
+        if !good_name(&name) {
+            form.error = if name.is_empty() {
+                "Enter a name.".into()
+            } else {
+                explain(&Refused::BadName)
+            };
+            return vec![Effect::Hints, focus("wallet")];
+        }
+        let name = (name != form.was.0).then_some(name);
+        let online = (form.online != form.was.1).then_some(form.online);
+        if name.is_none() && online.is_none() {
+            return self.close();
+        }
+        let saved = self.vault.commit(Change::EditWallet {
+            id: form.id,
+            name,
+            online,
+        });
+        self.cut_off();
+        self.sheet = None;
+        match saved {
+            Ok(_) => vec![Effect::Draw, Effect::Say("Wallet settings saved".into())],
+            Err(_) => vec![Effect::Draw],
+        }
+    }
+
+    fn remove_wallet(&mut self) -> Vec<Effect> {
+        let id = self.wallet.id;
+        let name = self
+            .vault
+            .store
+            .wallet(id)
+            .map(|wallet| wallet.name.clone());
+        if self.vault.commit(Change::RemoveWallet(id)).is_err() {
+            return self.close();
+        }
+        self.vault.open = self.vault.store.last;
+        self.turned();
+        self.cut_off();
+        let store = &self.vault.store;
+        self.reasons.retain(|id, _| store.account(*id).is_some());
+        let said = format!("{} removed", name.unwrap_or_default());
+        vec![self.home(), Effect::Say(said)]
+    }
+
+    /// Ends the checks and drops the transactions that may not be asked for any more. Whether there were any.
+    fn cut_off(&mut self) -> bool {
+        let store = &self.vault.store;
+        let before = (self.checks.len(), self.activities.len());
+        self.checks.retain(|_, (job, _)| fits(store, job));
+        self.activities.retain(|id, activity| {
+            activity.fits(store.account(*id)) && store.home_of(*id).is_some_and(|w| w.online)
+        });
+        before != (self.checks.len(), self.activities.len())
     }
 
     /// The whole list again. An old filter could hide a new account.
@@ -671,7 +909,7 @@ impl<D: Disk> App<D> {
     pub fn file(&mut self, text: Option<&str>) -> Vec<Effect> {
         self.file.error.clear();
         self.file.snapshot = None;
-        let origin = self.file.origin.and_then(|id| self.saved(id));
+        let origin = self.file.origin.and_then(|id| self.account(id));
         let error = match (text.and_then(read_snapshot), origin) {
             (Some(file), Some(account)) if file.chain != account.chain => format!(
                 "This file is for {}, but {} is on {}. Nothing changed.",
@@ -706,12 +944,13 @@ impl<D: Disk> App<D> {
         let into = id.parse().ok();
         let result = match into {
             None => self.vault.commit(Change::Add {
+                wallet: self.vault.open,
                 name: String::new(),
                 chain,
                 address: None,
                 reading: Some(reading),
             }),
-            Some(id) => match self.saved(id).filter(|account| account.chain == chain) {
+            Some(id) => match self.account(id).filter(|account| account.chain == chain) {
                 Some(account) => {
                     let address = account.address.clone();
                     self.vault.commit(Change::Read {
@@ -777,7 +1016,7 @@ impl<D: Disk> App<D> {
     fn remove(&mut self) -> Vec<Effect> {
         let id = self.route.account().unwrap_or(0);
         let said = format!("{} removed", self.name(id));
-        let accounts = &self.vault.store.accounts;
+        let accounts = self.accounts();
         let at = accounts.iter().position(|account| account.id == id);
         // Only its name and planet are seen leaving, and only if a list is left.
         let trace = at.filter(|_| accounts.len() > 1);
@@ -812,22 +1051,25 @@ impl<D: Disk> App<D> {
         self.activities.clear();
         self.add = AddForm::default();
         let cleared = self.vault.forget();
+        self.turned();
         let store = &self.vault.store;
-        if cleared || (store.accounts.is_empty() && self.vault.trouble != Some(Trouble::Unreadable))
-        {
+        if cleared || (store.count() == 0 && self.vault.trouble != Some(Trouble::Unreadable)) {
             return vec![self.home(), Effect::Say("Everything is forgotten".into())];
         }
         self.alert = "This browser didn’t let Voyager remove the saved accounts. Clear the data of this site in the browser’s settings.";
         self.close()
     }
 
-    /// Accounts a public service can be asked about from here, and that aren't being checked already.
+    /// Accounts a public service can be asked about from here, and that aren't being checked already. An offline wallet
+    /// has none.
     pub fn checkable(&self) -> impl Iterator<Item = &Account> {
-        let accounts = self.vault.store.accounts.iter();
+        let wallet = self.opened().filter(|wallet| wallet.online);
+        let accounts = wallet.into_iter().flat_map(|wallet| &wallet.accounts);
         accounts.filter(|account| account.checkable() && !self.checks.contains_key(&account.id))
     }
 
     fn check(&mut self, ids: &[u32]) -> Vec<Effect> {
+        self.vault.reload();
         let mut jobs = Vec::new();
         for id in ids {
             let account = self.checkable().find(|account| account.id == *id);
@@ -849,14 +1091,14 @@ impl<D: Disk> App<D> {
 
     /// These answers take a moment, so the page says that it is waiting.
     pub fn waiting(&mut self, jobs: &[Job]) -> Vec<Effect> {
-        let slow: Vec<_> = jobs
-            .iter()
-            .filter(|job| self.wanted(job))
-            .cloned()
-            .collect();
-        for job in &slow {
-            self.checks.insert(job.id, (job.clone(), true));
+        let mut slow = Vec::new();
+        for job in jobs {
+            if self.wanted(job) {
+                self.checks.insert(job.id, (job.clone(), true));
+                slow.push(job);
+            }
         }
+        slow.retain(|job| self.here_in_wallet(job.id));
         let said = match slow.as_slice() {
             [] => return Vec::new(),
             [job] => format!("Checking {}", self.name(job.id)),
@@ -865,12 +1107,25 @@ impl<D: Disk> App<D> {
         vec![Effect::Progress, Effect::Say(said)]
     }
 
-    /// False once the account is gone or something newer took over. Nothing more is sent then.
-    pub fn wanted(&self, job: &Job) -> bool {
+    /// The one rule for every request. It is asked right before each one, and it reads what is stored again, because
+    /// another tab may have switched the wallet to offline a moment ago. False once the account is gone, its wallet is
+    /// offline or something newer took over. Nothing more is sent then, and no answer counts.
+    pub fn wanted(&mut self, job: &Job) -> bool {
+        self.vault.reload();
         let check = self.checks.get(&job.id).map(|(newest, _)| newest);
         let activity = self.activities.get(&job.id);
         let load = activity.and_then(|activity| Some(&activity.load.as_ref()?.0.job));
         [check, load].contains(&Some(job)) && fits(&self.vault.store, job)
+    }
+
+    /// What is left to do about an answer that doesn't count.
+    pub(crate) fn dropped(&mut self) -> Vec<Effect> {
+        if self.cut_off() {
+            self.settle();
+            vec![Effect::Refresh]
+        } else {
+            Vec::new()
+        }
     }
 
     pub fn answer(
@@ -879,10 +1134,11 @@ impl<D: Disk> App<D> {
         answer: Result<voyager_live::Reading, Reason>,
     ) -> Vec<Effect> {
         if !self.wanted(job) {
-            return Vec::new();
+            return self.dropped();
         }
         self.checks.remove(&job.id);
         self.reasons.remove(&job.id);
+        let shown = self.here_in_wallet(job.id);
         let name = self.name(job.id).to_owned();
         let address = Some(job.address.clone());
         let (change, said) = match answer {
@@ -907,15 +1163,15 @@ impl<D: Disk> App<D> {
                 (change, format!("We couldn’t check {name}"))
             }
         };
-        match self.vault.commit(change) {
-            Ok(_) => vec![Effect::Progress, Effect::Say(said)],
+        let said = match self.vault.commit(change) {
+            Ok(_) => Effect::Say(said),
             // Another tab was quicker.
-            Err(Refused::Newer) => {
-                let said = format!("{name} already has a newer balance");
-                vec![Effect::Progress, Effect::Tell(said)]
-            }
-            Err(_) => vec![Effect::Refresh],
-        }
+            Err(Refused::Newer) => Effect::Tell(format!("{name} already has a newer balance")),
+            Err(_) => return vec![Effect::Refresh],
+        };
+        let mut effects = vec![Effect::Progress];
+        effects.extend(shown.then_some(said));
+        effects
     }
 
     /// The page is being left. The browser ends its requests, and that is no failed check. If the page is `gone`, so is
@@ -946,9 +1202,25 @@ impl<D: Disk> App<D> {
         let store = &self.vault.store;
         let failed = |id| store.account(id).is_some_and(|account| account.failed);
         self.reasons.retain(|id, _| failed(*id));
-        self.checks.retain(|_, (job, _)| fits(store, job));
-        self.activities
-            .retain(|id, activity| activity.fits(store.account(*id)));
+        self.cut_off();
+        if self.vault.moved_on {
+            self.turned();
+            // What was typed here was meant for the wallet that is gone.
+            if self.route == Route::Add {
+                return vec![Effect::Replace(Route::Home)];
+            }
+            return vec![Effect::Draw];
+        }
+        // What nobody touched in the open settings follows what is stored.
+        if let Some(wallet) = self.vault.store.wallet(self.wallet.id) {
+            if self.wallet.online == self.wallet.was.1 {
+                (self.wallet.online, self.wallet.was.1) = (wallet.online, wallet.online);
+            }
+            if self.wallet.name == self.wallet.was.0 {
+                self.wallet.name = wallet.name.clone();
+                self.wallet.was.0 = wallet.name.clone();
+            }
+        }
         self.filter = self.network();
         self.settle();
         if trouble == self.vault.trouble {
@@ -959,10 +1231,12 @@ impl<D: Disk> App<D> {
     }
 }
 
-/// Whether the account is still the one that was asked about. Another tab can forget everything and start again.
+/// Whether the account is still the one that was asked about, in a wallet that is online. Another tab can forget
+/// everything and start again.
 fn fits(store: &Store, job: &Job) -> bool {
     let account = store.account(job.id);
     account.is_some_and(|account| account.address.as_ref() == Some(&job.address))
+        && store.home_of(job.id).is_some_and(|wallet| wallet.online)
 }
 
 /// The first control with this `data-f` that can be used.
@@ -987,7 +1261,18 @@ pub fn name_fits(name: &str) -> bool {
 
 pub fn explain(refused: &Refused) -> String {
     match refused {
-        Refused::Duplicate(name) => format!("You already added this account as {}.", esc(name)),
+        Refused::Duplicate(name, None) => {
+            format!("You already added this account as {}.", esc(name))
+        }
+        Refused::Duplicate(name, Some(wallet)) => format!(
+            "You already added this account as {} in the wallet {}.",
+            esc(name),
+            esc(wallet)
+        ),
+        Refused::ManyWallets => {
+            format!("Voyager keeps up to {MAX_WALLETS} wallets. Remove one before you add another.")
+        }
+        Refused::LastWallet => "Voyager keeps at least one wallet.".into(),
         Refused::Full => {
             format!(
                 "Voyager keeps up to {MAX_ACCOUNTS} accounts. Remove one before you add another."
@@ -997,7 +1282,9 @@ pub fn explain(refused: &Refused) -> String {
         Refused::BadAddress => {
             "We don’t recognise this address. Check that you copied all of it.".into()
         }
-        Refused::Outdated => "This account was removed or changed. Nothing was saved.".into(),
+        Refused::Outdated => {
+            "This was removed or changed in the meantime. Nothing was saved.".into()
+        }
         // These have a page and a sheet of their own.
         Refused::Unreadable | Refused::Newer => String::new(),
     }
@@ -1005,3 +1292,5 @@ pub fn explain(refused: &Refused) -> String {
 
 #[cfg(test)]
 pub(crate) mod tests;
+#[cfg(test)]
+mod wallet_tests;

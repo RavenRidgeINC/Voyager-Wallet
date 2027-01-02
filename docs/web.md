@@ -32,25 +32,37 @@ Accounts may share a name and a network. Where you choose one, each shows its na
 
 [One file](../crates/web/src/motion.rs) has every duration and the clock behind them, [another](../crates/web/src/change.rs) how one page gives way to the next. A movement that turns around halfway goes on from where it is with the speed it has. Rust draws the frames, and asks for them only while something moves. With reduced motion everything is at its place at once.
 
+## Wallets
+
+A wallet is a named group of accounts. It holds no keys. There can be up to 20 wallets with 100 accounts between them, and an address can be added once per network. The wallet that is open decides everything on screen. Only the message about an address that is already added names another wallet. A tab keeps the wallet it has open, also when it is loaded again, and a new tab opens the one that was chosen last. A link to an account opens its wallet. The last wallet can't be removed on its own. **Forget everything** removes it with everything else.
+
+Each wallet is offline or online. An offline wallet asks no service about anything. You give it balance files. In an online wallet you can check balances and load transactions. A new visitor chooses on the first page, and Offline is selected. Every new wallet is asked the same, and **Wallet settings** changes it later. Before a wallet goes online, Voyager says which service would learn what. Wallets saved by a version of Voyager without them are in one offline wallet named **My wallet**.
+
 ## What is stored
 
-Accounts are saved in this browser's local storage, in one entry named `voyager-wallet-1`: name, network, address, the last balance with its time and source, and whether amounts are hidden. The entry isn't encrypted. Anyone who uses this browser profile, extensions with access to the page, and every page on the same origin can read it. **Forget everything** removes it.
+Wallets and accounts are saved in this browser's local storage, in one entry named `voyager-wallet-1`: the name of each wallet and whether it is online, the wallet chosen last, and for each account its name, network, address and the last balance with its time and source. Also saved is whether amounts are hidden. The entry isn't encrypted. Anyone who uses this browser profile, extensions with access to the page, and every page on the same origin can read it. **Forget everything** removes it.
 
 Transactions are never saved. They are gone after a reload, and when their account is removed, here or in another tab.
 
-There are no cookies and no other entries. The page's links contain a number for an account, never its address or name. What you did in the sample wallet, the chosen list and the network filter are gone after a reload.
+The format of the entry is version 2, and it keeps the name of version 1. Reading version 1 writes nothing and gives the same result in every tab. The first change that is saved moves everything over at once. A Voyager from before version 2 finds data it can't read and leaves it as it is.
 
-- What comes back from storage is checked like a file from a stranger: format, sizes, address checksums, amounts, unique numbers. If anything is wrong, Voyager says so, shows no accounts and leaves the entry as it is until you forget it.
+There are no cookies and no other entries. The browser's history keeps the number of the wallet that a tab has open. The page's links contain a number for an account, never its address or name. What you did in the sample wallet, the chosen list and the network filter are gone after a reload.
+
+- What comes back from storage is checked like a file from a stranger: format, sizes, address checksums, amounts, unique numbers. A wallet is online only if the entry says so in exactly the expected way. If anything else is wrong, Voyager says so, shows no accounts and leaves the entry as it is until you forget it.
 - If the browser doesn't save a change, the page says so and offers to try again. The change is dropped if another tab forgets everything before that, or if you leave the page.
+- A wallet goes online only once that is saved, so a browser that doesn't save leaves it offline. A wallet that goes offline is offline in that tab at once. Until the change is saved, other tabs go by what is stored. A browser that blocks storage altogether keeps nothing, and there the choice holds until you leave the page.
 - Open tabs pick up each other's changes. Every change is applied to what is stored at that moment, so two tabs don't erase each other's accounts.
+- If another tab removes or changes the wallet you are about to change, nothing is saved and the page says so.
 - Text that looks like a recovery phrase or private key is removed from the field and kept nowhere. The field loses the focus, so the rest of a typed phrase goes nowhere either. That check is a guess and will miss some. It covers the first 1,000 characters of a field, and no more than those are kept.
 - Characters nobody can see are left out of a name, among them the ones that turn the writing direction around.
 
 ## What leaves the device, and when
 
-Opening the page loads its own files. Nothing else is requested until you press **Check balance**, **Check all** or **Show transactions** and confirm the question that follows. The question names each service and what it will see. Adding an account asks nobody. Nothing refreshes by itself.
+Opening the page loads its own files. Nothing else is requested until, in an online wallet, you press **Check balance**, **Check all** or **Show transactions** and confirm the question that follows. The question names each service and what it will see. Adding an account or choosing Online asks nobody. Nothing refreshes by itself.
 
-The page of a Bitcoin account has a button **Show transactions** with a question of its own. Checking a balance doesn't load them. After a yes, **Load older transactions** and **Refresh** ask without a question until the page is loaded again.
+An offline wallet never causes a request, whether by a button, a refresh or an old link. Every request passes one rule in [the app](../crates/web/src/app.rs), and it is asked again right before each single request, including each of the several that one balance or list of transactions takes. Storage is read first, because another tab may have switched the wallet a moment ago. Switching a wallet offline ends its checks, ignores answers that are still on the way and drops its loaded transactions. Balances stay, with their dates.
+
+The page of a Bitcoin account has a button **Show transactions** with a question of its own. Checking a balance doesn't load them. After a yes, **Load older transactions** and **Refresh** ask without a question until the page is loaded again or the wallet goes offline.
 
 | Network | Service | What it is asked |
 | --- | --- | --- |
@@ -106,7 +118,7 @@ python3 scripts/web-smoke.py
 
 The tests use made-up answers and never the network. One of them compares the services in the page's policy with the ones in the shared code, so changing a provider means changing both. Another compares the classes in the pages with the style sheet.
 
-[The smoke test](../scripts/web-smoke.py) opens the built site in Chrome, with the headers above and made-up accounts. It needs Linux with `google-chrome`, a `chromedriver` of the same version and `openssl`, which GitHub's `ubuntu-24.04` runners have. It adds two accounts with the same name and network, tries to add one of them again, receives with each, gives one of them a balance file and checks the other. Then it loads the transactions of a Bitcoin account. A server on the same computer stands in for the providers of Base and Bitcoin, and all other names lead nowhere. The test fails if anything is sent before the question is confirmed, if a provider is asked about the wrong address, if any other host is asked, if a transaction is saved, or if the browser reports an error. CI runs it after every build.
+[The smoke test](../scripts/web-smoke.py) opens the built site in Chrome, with the headers above and made-up accounts. It needs Linux with `google-chrome`, a `chromedriver` of the same version and `openssl`, which GitHub's `ubuntu-24.04` runners have. It starts on the first page with an offline wallet, sees that nothing is asked, switches it online, keeps a second wallet apart from it and switches back. It adds two accounts with the same name and network, tries to add one of them again, receives with each, gives one of them a balance file and checks the other. Then it loads the transactions of a Bitcoin account. A server on the same computer stands in for the providers of Base and Bitcoin, and all other names lead nowhere. The test fails if anything is sent before the question is confirmed, if a provider is asked about the wrong address, if any other host is asked, if a transaction is saved, or if the browser reports an error. CI runs it after every build.
 
 It covers a short path in one browser. After a change to `browser`, the policy or the style sheet, open the built page too, watch the console and the network, and try it with a keyboard and on a phone.
 
@@ -116,6 +128,7 @@ It covers a short path in one browser. After a change to `browser`, the policy o
 - transactions of other networks than Bitcoin, or of several addresses together
 - prices for your own accounts, and any coin besides ETH, USDC, BTC, SOL, NEAR, XMR and POL
 - balances of Solana and Monero without a file
+- moving an account from one wallet to another
 - encryption of the saved accounts, sync between browsers, export and import
 - working without a connection after the page was closed, installation as an app
 - a second source to compare a balance with
