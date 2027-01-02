@@ -17,43 +17,47 @@ import java.nio.file.StandardOpenOption
 /** One file at a time, in the order the changes were made. */
 internal val disk: CoroutineDispatcher = Dispatchers.IO.limitedParallelism(1)
 
-private const val STORE_VERSION = 1
+private const val STORE_VERSION = 2
+private const val LEGACY_VERSION = 1
 private const val MAX_STORE_BYTES = 512 * 1024
 private const val MAX_ADDRESS = 128
 private val accountId = Regex("[0-9a-f-]{1,36}")
 
 /**
- * Accounts in a private file on this phone. The file is untrusted input: every address and balance goes back
+ * Wallets and accounts in a private file on this phone. The file is untrusted input: every address and balance goes back
  * through the Rust checks, and a file that fails them is never changed or replaced on its own.
  */
 internal class AccountStore(private val legacy: File, keys: AccountKeys) {
     private val protection = AccountProtection(keys)
     private val file = File(legacy.parentFile, "accounts.v2")
 
-    fun read(): List<Account> {
-        val saved = saved()
-        val numbered = saved.numbered()
-        if (numbered != saved || (legacy.exists() && !file.exists())) write(numbered)
-        return numbered.accounts
+    fun read(): WalletBook {
+        val loaded = loadSaved()
+        val numbered = loaded.saved.numbered()
+        if (loaded.version != STORE_VERSION || numbered != loaded.saved || (legacy.exists() && !file.exists())) {
+            write(numbered)
+        }
+        return numbered.toBook()
     }
 
     /** Applies a change to what is on disk and returns what was saved. */
-    fun change(edit: (List<Account>) -> List<Account>): List<Account> {
-        val saved = saved().numbered()
-        return saved.copy(accounts = edit(saved.accounts)).numbered().also(::write).accounts
+    fun change(edit: (WalletBook) -> WalletBook): WalletBook {
+        val saved = loadSaved().saved.numbered()
+        val edited = edit(saved.toBook())
+        return saved.copy(wallets = edited.wallets, activeId = edited.activeId).numbered().also(::write).toBook()
     }
 
-    private fun saved(): Saved = try {
+    private fun loadSaved(): Loaded = try {
         when {
             file.exists() -> {
                 // Never fall back to plaintext after an authentication error.
                 val data = readBounded(file, MAX_STORE_BYTES + protection.overhead)
-                val saved = parse(decode(protection.open(data)))
+                val loaded = parse(decode(protection.open(data)))
                 removeLegacy()
-                saved
+                loaded
             }
             legacy.exists() -> parse(decode(readBounded(legacy, MAX_STORE_BYTES)))
-            else -> Saved(emptyList(), 0)
+            else -> Loaded(Saved(listOf(Wallet(FIRST_WALLET_ID, DEFAULT_WALLET_NAME)), FIRST_WALLET_ID, 0), STORE_VERSION)
         }
     } catch (_: IOException) {
         throw unreadable()
@@ -67,7 +71,7 @@ internal class AccountStore(private val legacy: File, keys: AccountKeys) {
     private fun write(saved: Saved) {
         val text = format(saved)
         // Goes through the same checks as when it is read, so nothing is saved that they would refuse later.
-        if (runCatching { parse(text) }.getOrNull() != saved) throw WalletException("This account or balance isn’t valid.")
+        if (runCatching { parse(text).saved }.getOrNull() != saved) throw WalletException("This account or balance isn’t valid.")
         val temporary = File(file.path + ".new")
         try {
             val plain = text.toByteArray()
@@ -134,40 +138,93 @@ internal class AccountStore(private val legacy: File, keys: AccountKeys) {
 }
 
 /** What the file holds. [last] is the highest number an account ever had, so that none is given twice, also after a removal. */
-private data class Saved(val accounts: List<Account>, val last: Int) {
+private data class Saved(val wallets: List<Wallet>, val activeId: String, val last: Int) {
     /** Gives accounts without a number the next ones, in their order. */
     fun numbered(): Saved {
         var next = last
-        val all = accounts.map { if (it.number > 0) it else it.copy(number = ++next) }
-        return Saved(all, next)
+        val all = wallets.map { wallet ->
+            wallet.copy(accounts = wallet.accounts.map { if (it.number > 0) it else it.copy(number = ++next) })
+        }
+        return copy(wallets = all, last = next)
     }
+
+    fun toBook() = WalletBook(wallets, activeId)
 }
+
+private data class Loaded(val saved: Saved, val version: Int)
 
 private fun format(saved: Saved): String {
-    val items = saved.accounts.map { account ->
-        JSONObject().put("id", account.id).put("number", account.number).put("name", account.name).put("network", account.network.id)
-            .put("address", account.address).put("balance", account.snapshot?.toJson())
+    val wallets = saved.wallets.map { wallet ->
+        val items = wallet.accounts.map { account ->
+            JSONObject().put("id", account.id).put("number", account.number).put("name", account.name).put("network", account.network.id)
+                .put("address", account.address).put("balance", account.snapshot?.toJson())
+        }
+        JSONObject().put("id", wallet.id).put("name", wallet.name).put("accounts", JSONArray(items))
     }
-    return JSONObject().put("version", STORE_VERSION).put("last_number", saved.last).put("accounts", JSONArray(items)).toString()
+    return JSONObject()
+        .put("version", STORE_VERSION)
+        .put("last_number", saved.last)
+        .put("active_wallet", saved.activeId)
+        .put("wallets", JSONArray(wallets))
+        .toString()
 }
 
-private fun parse(text: String): Saved {
+private fun parse(text: String): Loaded {
     val document = JSONObject(text)
-    require(document.getInt("version") == STORE_VERSION)
+    val version = document.get("version") as? Int ?: throw JSONException("Invalid account file")
+    return when (version) {
+        LEGACY_VERSION -> Loaded(parseLegacy(document), LEGACY_VERSION)
+        STORE_VERSION -> Loaded(parseV2(document), STORE_VERSION)
+        else -> throw JSONException("Unknown account file version")
+    }
+}
+
+private fun parseLegacy(document: JSONObject): Saved {
     val items = document.getJSONArray("accounts")
     require(items.length() <= MAX_ACCOUNTS)
     val accounts = List(items.length()) { parseAccount(items.getJSONObject(it)) }
+    val last = checkAccountsAndLast(accounts, document, requireLast = false)
+    return Saved(listOf(Wallet(FIRST_WALLET_ID, DEFAULT_WALLET_NAME, accounts)), FIRST_WALLET_ID, last)
+}
+
+private fun parseV2(document: JSONObject): Saved {
+    val items = document.getJSONArray("wallets")
+    require(items.length() in 1..MAX_WALLETS)
+    val wallets = List(items.length()) { parseWallet(items.getJSONObject(it)) }
+    require(wallets.distinctBy { it.id }.size == wallets.size)
+    val accounts = wallets.flatMap { it.accounts }
+    require(accounts.size <= MAX_ACCOUNTS)
+    val last = checkAccountsAndLast(accounts, document, requireLast = true)
+    val activeId = document.get("active_wallet") as? String ?: throw JSONException("Invalid account file")
+    require(wallets.any { it.id == activeId })
+    return Saved(wallets, activeId, last)
+}
+
+private fun checkAccountsAndLast(accounts: List<Account>, document: JSONObject, requireLast: Boolean): Int {
     require(accounts.distinctBy { it.id }.size == accounts.size)
     val numbers = accounts.map { it.number }.filter { it > 0 }
     require(numbers.distinct().size == numbers.size)
     val highest = numbers.maxOrNull() ?: 0
-    val last = if (document.has("last_number")) {
-        document.get("last_number") as? Int ?: throw JSONException("Invalid account file")
-    } else {
-        highest
+    val last = when {
+        document.has("last_number") -> document.get("last_number") as? Int ?: throw JSONException("Invalid account file")
+        requireLast -> throw JSONException("Invalid account file")
+        else -> highest
     }
     require(last >= highest)
-    return Saved(accounts, last)
+    return last
+}
+
+private fun parseWallet(item: JSONObject): Wallet {
+    val id = item.get("id") as? String ?: throw JSONException("Invalid account file")
+    require(accountId.matches(id))
+    val rawName = item.get("name") as? String ?: throw JSONException("Invalid account file")
+    require(rawName.isNotBlank() && rawName.length <= MAX_NAME && rawName.none(Char::isISOControl))
+    val name = legible(rawName).trim()
+    require(name.isNotEmpty())
+    val items = item.getJSONArray("accounts")
+    require(items.length() <= MAX_ACCOUNTS)
+    val accounts = List(items.length()) { parseAccount(items.getJSONObject(it)) }
+    return Wallet(id, name, accounts)
 }
 
 /** A whole number above zero. Android's own function also takes texts and cuts off fractions. */

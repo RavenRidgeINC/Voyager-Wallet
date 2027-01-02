@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.derivedStateOf
@@ -64,7 +65,12 @@ private fun ColumnScope.Totals(model: WalletModel, page: Page, accounts: List<Ac
     val words = { name: String -> Modifier.onBand(page) { page.words[name] = it } }
     if (sample) BackLink(Screen.HOME.title, model::back)
     Row(Modifier.heightIn(min = 28.dp), Arrangement.spacedBy(3.dp), Alignment.CenterVertically) {
-        Quiet(if (sample) page.screen.title else "Total by coin", Type.note)
+        if (sample) {
+            Quiet(page.screen.title, Type.note)
+        } else {
+            val walletName = model.activeWallet?.name ?: DEFAULT_WALLET_NAME
+            WalletSwitch(model, "$walletName, totals by coin", Modifier.weight(1f, fill = false), words("wallet"))
+        }
         Eye(model, page, LocalPalette.current.ink, tight = true)
     }
     if (sample) {
@@ -296,9 +302,30 @@ private fun Holder(holding: Holding, who: Identity, hidden: Boolean, onOpen: () 
     )
 }
 
+/** The wallet's name with an arrow, opening the sheet to switch or manage wallets. */
+@Composable
+private fun WalletSwitch(model: WalletModel, spoken: String, modifier: Modifier, words: Modifier = Modifier) {
+    val color = LocalPalette.current.ink
+    val name = model.activeWallet?.name ?: DEFAULT_WALLET_NAME
+    Row(
+        modifier.reach(y = 10.dp).press(label = "Choose wallet") { model.show(Sheet.WALLETS) }
+            .spoken(spoken)
+            .sizeIn(minWidth = touch, minHeight = touch).padding(vertical = 10.dp),
+        Arrangement.spacedBy(5.dp), Alignment.CenterVertically,
+    ) {
+        Text(name, Modifier.weight(1f, fill = false).then(words), color = color, style = Type.noteStrong)
+        Sign(Icons.down, color, 16.dp)
+    }
+}
+
 /** What stands in for the list when there is none. */
 @Composable
-private fun Blank(page: Page, title: String, content: @Composable ColumnScope.() -> Unit) = PageFrame(page, title, top = 30.dp) {
+private fun Blank(
+    page: Page,
+    title: String,
+    lead: (@Composable ColumnScope.() -> Unit)? = null,
+    content: @Composable ColumnScope.() -> Unit,
+) = PageFrame(page, title, top = 30.dp, lead = lead) {
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
         Planet(Network.ETHEREUM, 160.dp, Modifier.padding(bottom = 20.dp), sketch = true)
         Text(title, Modifier.clearAndSetSemantics { contentDescription = title }, style = Type.title, textAlign = TextAlign.Center)
@@ -307,13 +334,23 @@ private fun Blank(page: Page, title: String, content: @Composable ColumnScope.()
 }
 
 @Composable
-private fun FirstAccount(model: WalletModel, page: Page, openFile: (String) -> Unit) = Blank(page, "Add your first account") {
-    Note("Use a public address to receive money, and a balance file to see your balances.", align = TextAlign.Center)
-    Note(NEVER_ASKS, align = TextAlign.Center)
-    ActionButton("Add account", { model.open(Screen.ADD) }, Modifier.padding(top = 24.dp))
-    val below = Modifier.padding(top = 8.dp, bottom = 10.dp)
-    ActionButton(fileButton(model, ""), { openFile("") }, below, Kind.OUTLINED, enabled = !model.opening)
-    Link(TRY_SAMPLE, { model.open(Screen.SAMPLE) })
+private fun FirstAccount(model: WalletModel, page: Page, openFile: (String) -> Unit) {
+    val walletName = model.activeWallet?.name ?: DEFAULT_WALLET_NAME
+    Blank(
+        page, "Add your first account",
+        lead = {
+            Row(Modifier.heightIn(min = 28.dp), verticalAlignment = Alignment.CenterVertically) {
+                WalletSwitch(model, "$walletName, no accounts yet", Modifier.weight(1f, fill = false))
+            }
+        },
+    ) {
+        Note("Use a public address to receive money, and a balance file to see your balances.", align = TextAlign.Center)
+        Note(NEVER_ASKS, align = TextAlign.Center)
+        ActionButton("Add account", { model.open(Screen.ADD) }, Modifier.padding(top = 24.dp))
+        val below = Modifier.padding(top = 8.dp, bottom = 10.dp)
+        ActionButton(fileButton(model, ""), { openFile("") }, below, Kind.OUTLINED, enabled = !model.opening)
+        Link(TRY_SAMPLE, { model.open(Screen.SAMPLE) })
+    }
 }
 
 /** The file is kept, because it may be readable again after an update. */

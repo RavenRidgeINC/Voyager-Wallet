@@ -46,7 +46,8 @@ internal enum class Screen(val title: String, val sample: Boolean = false) {
  * The last one is only a message and is not kept.
  */
 internal enum class Sheet(val moves: Boolean = false) {
-    FILTER, SWITCH, RECEIVE, QR, RENAME, REMOVE, FORGET, FILE(moves = true), OLDER(moves = true), REVEAL, FROM, COIN, PROBLEM
+    FILTER, SWITCH, RECEIVE, QR, RENAME, REMOVE, FORGET, FILE(moves = true), OLDER(moves = true), REVEAL, FROM, COIN, PROBLEM,
+    WALLETS, NEW_WALLET, WALLET_SETTINGS, RENAME_WALLET, REMOVE_WALLET,
 }
 
 /** Fields: the account a page or a sheet is about, and the balance file a sheet is about. */
@@ -179,8 +180,17 @@ internal class WalletModel(
     val canGoBack get() = stack.size > 1 || panel != null
 
     /** `null` until the file has been read. */
-    var accounts by mutableStateOf<List<Account>?>(null)
+    var wallets by mutableStateOf<List<Wallet>?>(null)
         private set
+    var activeWalletId by mutableStateOf("")
+        private set
+    val activeWallet: Wallet?
+        get() = wallets?.let { list -> list.firstOrNull { it.id == activeWalletId } ?: list.firstOrNull() }
+
+    /** The accounts of the open wallet, or `null` until the file has been read. */
+    val accounts: List<Account>?
+        get() = activeWallet?.accounts
+
     var unreadable by mutableStateOf(false)
         private set
 
@@ -199,12 +209,18 @@ internal class WalletModel(
     var opening by mutableStateOf(false)
         private set
 
-    /** The account a chosen file belongs to, or an empty string to ask. */
+    /** The account and wallet a chosen file belongs to. Empty account asks; empty wallet means none is valid. */
     var fileFor by mutableStateOf("")
         private set
+    var fileWallet by mutableStateOf("")
+        private set
+
+    private val restoredWalletId: String
+    private val hadSavedState: Boolean
 
     init {
         val last = saved.get<Bundle>(STATE)
+        hadSavedState = last != null
         val count = (last?.getInt(PAGES) ?: 0).coerceIn(0, MAX_PAGES)
         stack += List(count) { last?.getBundle("$PAGES$it")?.let(Page::restore) }.filterNotNull()
         if (stack.firstOrNull()?.screen != Screen.HOME) stack.add(0, Page(Screen.HOME))
@@ -213,6 +229,8 @@ internal class WalletModel(
         mineHidden = last?.getBoolean(HIDDEN) == true
         sampleHidden = last?.getBoolean(SAMPLE_HIDDEN) == true
         fileFor = last?.getString(FILE_FOR).orEmpty()
+        fileWallet = last?.getString(FILE_WALLET).orEmpty()
+        restoredWalletId = last?.getString(WALLET).orEmpty()
         saved.setSavedStateProvider(STATE) {
             Bundle().apply {
                 putInt(PAGES, stack.size)
@@ -224,6 +242,8 @@ internal class WalletModel(
                 putBoolean(HIDDEN, mineHidden)
                 putBoolean(SAMPLE_HIDDEN, sampleHidden)
                 putString(FILE_FOR, fileFor)
+                putString(FILE_WALLET, fileWallet)
+                putString(WALLET, activeWalletId)
             }
         }
         load()
@@ -257,6 +277,10 @@ internal class WalletModel(
             // The codes belong to the list they were chosen from.
             panel?.sheet == Sheet.QR && page[ID].isEmpty() -> show(Sheet.RECEIVE)
             panel?.sheet == Sheet.OLDER -> show(Sheet.FILE, FILE to panel?.get(FILE).orEmpty())
+            panel?.sheet == Sheet.NEW_WALLET -> show(Sheet.WALLETS)
+            panel?.sheet == Sheet.WALLET_SETTINGS -> show(Sheet.WALLETS)
+            panel?.sheet == Sheet.RENAME_WALLET -> show(Sheet.WALLET_SETTINGS)
+            panel?.sheet == Sheet.REMOVE_WALLET -> show(Sheet.WALLET_SETTINGS)
             panel != null -> close()
             stack.size > 1 -> {
                 val left = stack.removeAt(stack.lastIndex)
@@ -340,16 +364,43 @@ internal class WalletModel(
 
     fun load() {
         viewModelScope.launch {
+            val previousActive = activeWalletId.ifEmpty { if (hadSavedState) restoredWalletId else "" }
             try {
-                accounts = withContext(disk) { store.read() }
+                val book = withContext(disk) { store.read() }
+                wallets = book.wallets
+                val preferred = activeWalletId.ifEmpty { restoredWalletId }
+                activeWalletId = if (preferred.isNotEmpty() && book.wallets.any { it.id == preferred }) preferred else book.activeId
                 unreadable = false
             } catch (_: WalletException) {
-                accounts = emptyList()
+                wallets = listOf(Wallet(FIRST_WALLET_ID, DEFAULT_WALLET_NAME))
+                // Not known yet. If the file can be read later, it says which wallet was open.
+                activeWalletId = ""
                 unreadable = true
+            }
+            if (previousActive.isNotEmpty() && previousActive != activeWalletId) {
+                clearWalletUi()
+            } else if (hadSavedState && previousActive.isEmpty() && wallets.orEmpty().size > 1) {
+                clearWalletUi()
+            }
+            if (fileWallet.isNotEmpty() && fileWallet != activeWalletId) {
+                fileFor = ""
+                fileWallet = ""
             }
             stack.removeAll { !complete(it) }
             if (panel?.let(::complete) == false) panel = null
         }
+    }
+
+    /** Drops pages, filters and sheets belonging to a real wallet that is no longer open. */
+    private fun clearWalletUi() {
+        val sampleOnly = stack.filter { it.screen.sample }
+        val keepingSample = panel?.page?.screen?.sample == true
+        stack.clear()
+        stack.add(Page(Screen.HOME))
+        stack.addAll(sampleOnly)
+        if (!keepingSample) panel = null
+        fileFor = ""
+        fileWallet = ""
     }
 
     /** A page or a sheet about an account that is gone has nothing to show. After a restart nothing else is taken for granted either. */
@@ -361,11 +412,13 @@ internal class WalletModel(
 
     private fun complete(panel: Panel) = panel.page in stack && when (panel.sheet) {
         Sheet.FILTER, Sheet.FORGET -> true
+        Sheet.WALLETS, Sheet.NEW_WALLET, Sheet.WALLET_SETTINGS, Sheet.RENAME_WALLET -> !panel.page.screen.sample
+        Sheet.REMOVE_WALLET -> !panel.page.screen.sample && wallets.orEmpty().size > 1
         Sheet.SWITCH, Sheet.RENAME, Sheet.REMOVE, Sheet.FROM, Sheet.COIN -> account(panel.page) != null
         Sheet.RECEIVE -> accounts(panel.page).any { it.address != null }
         Sheet.QR -> account(panel.page, panel[ID])?.address != null
         Sheet.REVEAL -> panel.page.screen.sample
-        Sheet.FILE -> file(panel) != null
+        Sheet.FILE -> file(panel) != null && (fileFor.isEmpty() || (fileWallet == activeWalletId && account(panel.page, fileFor) != null))
         Sheet.OLDER -> file(panel)?.let { it.network == account(panel.page, panel[ID])?.snapshot?.network } == true
         Sheet.PROBLEM -> panel.problem != null
     }
@@ -373,12 +426,14 @@ internal class WalletModel(
     private fun file(panel: Panel) = runCatching { checkedSnapshot(panel[FILE]) }.getOrNull()
 
     /** Applies a change to what is on disk, so nothing is shown that was not saved. */
-    private fun change(edit: (List<Account>) -> List<Account>, file: Boolean = false, done: () -> Unit) =
+    private fun change(edit: (WalletBook) -> WalletBook, file: Boolean = false, done: (WalletBook) -> Unit) =
         work("Nothing was changed", file) {
-            accounts = withContext(disk) { store.change(edit) }
+            val book = withContext(disk) { store.change(edit) }
+            wallets = book.wallets
+            activeWalletId = book.activeId
             motion.settle()
             dismiss()
-            done()
+            done(book)
         }
 
     private fun work(failure: String, file: Boolean = false, action: suspend () -> Unit) {
@@ -411,24 +466,92 @@ internal class WalletModel(
         mark(Change.Kind.SWITCHED, to, Timing.NAME)
     }
 
-    /** The newest account comes first. */
-    fun add(network: Network, address: String?, name: String = "", snapshot: Snapshot? = null) = change({ now ->
-        if (now.size >= MAX_ACCOUNTS) throw WalletException("Voyager can hold $MAX_ACCOUNTS accounts. Remove one first.")
-        val twin = address?.let { twin(network, it, now) }
-        if (twin != null) throw WalletException(alreadyAdded(twin))
-        listOf(Account(UUID.randomUUID().toString(), name.ifEmpty { freeName(network, now) }, network, address, snapshot)) + now
-    }) {
-        home()
-        accounts?.firstOrNull()?.let { mark(Change.Kind.ADDED, it, Timing.MARK) }
+    fun switchWallet(id: String) {
+        if (id == activeWalletId) {
+            close()
+            return
+        }
+        change({ book ->
+            if (book.wallets.none { it.id == id }) throw WalletException("This wallet is no longer in Voyager.")
+            book.copy(activeId = id)
+        }) {
+            fileFor = ""
+            fileWallet = ""
+            recent = null
+            home()
+        }
     }
 
-    fun rename(id: String, name: String) = change({ now -> now.map { if (it.id == id) it.copy(name = name) else it } }) { }
+    fun createWallet(name: String) {
+        val trimmed = name.trim()
+        change({ book ->
+            if (book.wallets.size >= MAX_WALLETS) throw WalletException("Voyager can hold $MAX_WALLETS wallets. Remove one first.")
+            val walletName = trimmed.ifEmpty { freeWalletName(book.wallets) }
+            val wallet = Wallet(UUID.randomUUID().toString(), walletName, emptyList())
+            book.copy(wallets = book.wallets + wallet, activeId = wallet.id)
+        }) {
+            fileFor = ""
+            fileWallet = ""
+            recent = null
+            home()
+        }
+    }
+
+    fun renameWallet(id: String, name: String) = change({ book ->
+        if (book.wallets.none { it.id == id }) throw WalletException("This wallet is no longer in Voyager.")
+        book.replaceWallet(id) { it.copy(name = name) }
+    }) {}
+
+    fun removeWallet(id: String) {
+        val wasActive = activeWalletId == id
+        change({ book ->
+            if (book.wallets.size <= 1) throw WalletException("You need at least one wallet.")
+            val remaining = book.wallets.filterNot { it.id == id }
+            if (remaining.size == book.wallets.size) throw WalletException("This wallet is no longer in Voyager.")
+            val nextActive = if (book.activeId == id) remaining.first().id else book.activeId
+            book.copy(wallets = remaining, activeId = nextActive)
+        }) {
+            if (wasActive) {
+                fileFor = ""
+                fileWallet = ""
+                recent = null
+                home()
+            }
+        }
+    }
+
+    /** The newest account comes first. */
+    fun add(network: Network, address: String?, name: String = "", snapshot: Snapshot? = null) {
+        val targetWalletId = activeWalletId
+        change({ book ->
+            if (book.allAccounts.size >= MAX_ACCOUNTS) throw WalletException("Voyager can hold $MAX_ACCOUNTS accounts. Remove one first.")
+            val target = book.wallets.firstOrNull { it.id == targetWalletId }
+                ?: throw WalletException("This wallet is no longer in Voyager.")
+            val found = address?.let { findTwin(network, it, book.wallets, targetWalletId) }
+            if (found != null) throw WalletException(alreadyAdded(found, targetWalletId))
+            val account = Account(UUID.randomUUID().toString(), name.ifEmpty { freeName(network, target.accounts) }, network, address, snapshot)
+            book.replaceWallet(targetWalletId) { it.copy(accounts = listOf(account) + it.accounts) }
+        }) { book ->
+            home()
+            book.active.accounts.firstOrNull()?.let { mark(Change.Kind.ADDED, it, Timing.MARK) }
+        }
+    }
+
+    fun rename(id: String, name: String) {
+        val targetWalletId = activeWalletId
+        change({ book ->
+            book.replaceWallet(targetWalletId) { it.copy(accounts = it.accounts.map { account -> if (account.id == id) account.copy(name = name) else account }) }
+        }) {}
+    }
 
     fun remove(id: String) {
+        val targetWalletId = activeWalletId
         val row = accounts.orEmpty().indexOfFirst { it.id == id }
         val account = accounts?.getOrNull(row) ?: return
         val who = identity(page, account)
-        change({ now -> now.filterNot { it.id == id } }) {
+        change({ book ->
+            book.replaceWallet(targetWalletId) { it.copy(accounts = it.accounts.filterNot { item -> item.id == id }) }
+        }) {
             home(scroll = stack[0].scroll.value)
             // Only its name and planet are still seen.
             val rest = account.copy(address = null, snapshot = account.snapshot?.copy(balances = emptyList()))
@@ -438,6 +561,7 @@ internal class WalletModel(
 
     /** A file that may be older than the balance the account has only takes its place if somebody wants it [anyway]. */
     fun attach(id: String, snapshot: Snapshot, anyway: Boolean = false) {
+        val targetWalletId = activeWalletId
         val now = accounts?.firstOrNull { it.id == id }
         val last = now?.snapshot
         if (!anyway && last != null && last.network == snapshot.network && snapshot.doubtfulAfter(last)) {
@@ -445,10 +569,13 @@ internal class WalletModel(
             return
         }
         val first = now?.takeIf { last == null }
-        change({ now ->
-            val account = now.firstOrNull { it.id == id } ?: throw WalletException("This account is no longer in Voyager.")
+        change({ book ->
+            val wallet = book.wallets.firstOrNull { it.id == targetWalletId }
+                ?: throw WalletException("This wallet is no longer in Voyager.")
+            val account = wallet.accounts.firstOrNull { it.id == id }
+                ?: throw WalletException("This account is no longer in this wallet.")
             snapshot.mustFit(account)
-            now.map { if (it.id == id) it.copy(snapshot = snapshot) else it }
+            book.replaceWallet(targetWalletId) { it.copy(accounts = it.accounts.map { item -> if (item.id == id) item.copy(snapshot = snapshot) else item }) }
         }, file = true) {
             if (page[ID] != id) home(open = id)
             if (first != null) mark(Change.Kind.FIRST_BALANCE, first, Timing.ENGRAVE)
@@ -457,8 +584,12 @@ internal class WalletModel(
 
     fun forgetEverything() = work("Couldn’t finish deleting saved accounts") {
         val keyRemoved = withContext(disk) { store.forget() }
-        accounts = emptyList()
+        wallets = listOf(Wallet(FIRST_WALLET_ID, DEFAULT_WALLET_NAME))
+        activeWalletId = FIRST_WALLET_ID
         unreadable = false
+        fileFor = ""
+        fileWallet = ""
+        recent = null
         dismiss()
         home()
         if (!keyRemoved) {
@@ -473,6 +604,7 @@ internal class WalletModel(
     /** A message that another file may help stays open behind the system's file picker. */
     fun chooseFile(id: String) {
         fileFor = id
+        fileWallet = activeWalletId
         opening = true
     }
 
@@ -486,16 +618,26 @@ internal class WalletModel(
             opening = false
             return
         }
+        val targetWalletId = fileWallet
+        val targetAccountId = fileFor
         opening = true
         viewModelScope.launch {
             try {
                 // The app that has the file may never answer, and nothing ends that wait. What it says later is ignored.
                 val file = viewModelScope.async(Dispatchers.IO) { importSnapshot(resolver, uri) }
                 val snapshot = withTimeoutOrNull(FILE_LIMIT) { file.await() } ?: throw WalletException(FILE_UNREAD)
-                accounts?.firstOrNull { it.id == fileFor }?.let(snapshot::mustFit)
+                if (targetWalletId.isEmpty() || targetWalletId != activeWalletId) {
+                    throw WalletException("The open wallet changed while this file was selected. Open it again for the wallet you want.")
+                }
+                if (targetAccountId.isNotEmpty()) {
+                    val target = accounts?.firstOrNull { it.id == targetAccountId }
+                        ?: throw WalletException("This account is no longer in this wallet.")
+                    snapshot.mustFit(target)
+                }
                 show(Sheet.FILE, FILE to snapshot.toJson().toString())
             } catch (reason: WalletException) {
-                warn(Problem("Cannot open this file", reason.message.orEmpty(), another = true), file = true)
+                val another = targetWalletId.isNotEmpty() && targetWalletId == activeWalletId
+                warn(Problem("Cannot open this file", reason.message.orEmpty(), another = another), file = true)
             } finally {
                 opening = false
             }
@@ -510,6 +652,8 @@ internal class WalletModel(
         const val HIDDEN = "hidden"
         const val SAMPLE_HIDDEN = "sample hidden"
         const val FILE_FOR = "file"
+        const val FILE_WALLET = "file wallet"
+        const val WALLET = "active wallet"
     }
 }
 
@@ -517,7 +661,22 @@ private fun Snapshot.mustFit(account: Account) {
     if (account.network != network) throw WalletException("This file is for ${network.title}, but ${account.name} is on ${account.network.title}.")
 }
 
+internal data class FoundAccount(val wallet: Wallet, val account: Account)
+
 internal fun twin(network: Network, address: String, accounts: List<Account>): Account? =
     accounts.firstOrNull { it.network == network && it.address != null && sameAddress(network, it.address, address) }
 
+internal fun findTwin(network: Network, address: String, wallets: List<Wallet>, activeWalletId: String): FoundAccount? {
+    val ordered = wallets.sortedBy { if (it.id == activeWalletId) 0 else 1 }
+    for (wallet in ordered) {
+        val match = twin(network, address, wallet.accounts)
+        if (match != null) return FoundAccount(wallet, match)
+    }
+    return null
+}
+
 internal fun alreadyAdded(twin: Account) = "You already added this account as ${twin.name}."
+
+internal fun alreadyAdded(found: FoundAccount, activeWalletId: String) =
+    if (found.wallet.id == activeWalletId) alreadyAdded(found.account)
+    else "You already added this account as ${found.account.name} in the wallet ${found.wallet.name}."

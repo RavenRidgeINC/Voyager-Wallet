@@ -231,7 +231,7 @@ internal object Type {
 }
 
 internal val gutter = 18.dp
-private val touch = 48.dp
+internal val touch = 48.dp
 private val widest = 640.dp
 
 /** The corners of buttons, fields and boxes, and of the ground of a row. */

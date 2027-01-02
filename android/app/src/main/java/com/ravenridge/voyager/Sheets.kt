@@ -59,9 +59,14 @@ internal fun PanelSheet(model: WalletModel, panel: Panel, openFile: (String) -> 
         Sheet.RENAME -> if (account != null) Rename(model, panel, account)
         Sheet.REMOVE -> if (account != null) Remove(model, panel, account)
         Sheet.FORGET -> BottomSheet(model, panel, "Forget everything?") {
-            Note("This deletes every account, address and balance from this phone. $MONEY_STAYS")
+            Note("This deletes every wallet, account, address and balance from this phone. $MONEY_STAYS")
             Answers("Forget everything", model::forgetEverything, model::close, Kind.DANGER, enabled = !model.saving)
         }
+        Sheet.WALLETS -> WalletsSheet(model, panel)
+        Sheet.NEW_WALLET -> NewWalletSheet(model, panel)
+        Sheet.WALLET_SETTINGS -> WalletSettingsSheet(model, panel)
+        Sheet.RENAME_WALLET -> RenameWalletSheet(model, panel)
+        Sheet.REMOVE_WALLET -> RemoveWalletSheet(model, panel)
         Sheet.REVEAL -> BottomSheet(model, panel, "Show amounts?") {
             Note("The sample fee calculator shows the amount, fee and remaining balance.")
             Answers("Show amounts and continue", {
@@ -185,7 +190,7 @@ private fun OpenedFile(model: WalletModel, panel: Panel) {
     val snapshot = remember { parseSnapshot(panel[FILE]) }
     // Once it was used, the sheet still shows the choice there was. From an account there is none.
     val only = remember { model.account(panel.page, model.fileFor) }
-    val matching = remember { model.accounts.orEmpty().filter { it.network == snapshot.network } }
+    val matching = remember { model.accounts(panel.page).filter { it.network == snapshot.network } }
     BottomSheet(model, panel, "${snapshot.network.title} balance") {
         for (balance in snapshot.balances) Entry(balance.part?.let { "${balance.coin}, $it" } ?: balance.coin) {
             Amount(shown(balance.amount, balance.coin), model.hidden(panel.page), Type.amountMedium)
@@ -241,3 +246,80 @@ private fun Reading(snapshot: Snapshot, hidden: Boolean, modifier: Modifier, who
         Quiet(minute(snapshot.observedAt), Type.note, Modifier.padding(top = 2.dp, bottom = 6.dp))
         for (balance in snapshot.balances) Amount(balance.shown(), hidden, Type.reading, align = TextAlign.Start)
     }
+
+@Composable
+private fun WalletsSheet(model: WalletModel, panel: Panel) {
+    val wallets = model.wallets.orEmpty()
+    BottomSheet(model, panel, "Wallets") {
+        for (wallet in wallets) {
+            val open = wallet.id == model.activeWalletId
+            Item({ model.switchWallet(wallet.id) }, chosen = open) {
+                Named(wallet.name, accountCount(wallet.accounts.size), Modifier.weight(1f))
+            }
+        }
+        Column(Modifier.fillMaxWidth().padding(top = 8.dp).lineAbove().padding(top = 14.dp)) {
+            if (wallets.size < MAX_WALLETS) {
+                ActionButton("New wallet", { model.show(Sheet.NEW_WALLET).focus(NAME) }, icon = Icons.add, enabled = !model.saving)
+            } else {
+                Note("Voyager can hold $MAX_WALLETS wallets. Remove one first.")
+            }
+            ActionButton("Wallet settings", { model.show(Sheet.WALLET_SETTINGS) }, Modifier.padding(top = 8.dp), Kind.OUTLINED)
+        }
+    }
+}
+
+@Composable
+private fun NewWalletSheet(model: WalletModel, panel: Panel) {
+    val suggested = remember { freeWalletName(model.wallets.orEmpty()) }
+    BottomSheet(model, panel, "New wallet", onBack = model::back) {
+        NameField(panel, optional = true, placeholder = suggested, label = "Wallet name")
+        ActionButton(
+            "Create wallet",
+            { model.createWallet(panel.typedName) },
+            Modifier.padding(top = 14.dp),
+            enabled = !model.saving,
+        )
+    }
+}
+
+@Composable
+private fun WalletSettingsSheet(model: WalletModel, panel: Panel) {
+    val wallet = model.activeWallet ?: return
+    val only = model.wallets.orEmpty().size <= 1
+    BottomSheet(model, panel, "Wallet settings", onBack = model::back) {
+        Named(wallet.name, accountCount(wallet.accounts.size), Modifier.padding(bottom = 14.dp))
+        ActionButton("Rename wallet", { model.show(Sheet.RENAME_WALLET, NAME to wallet.name).focus(NAME) }, kind = Kind.OUTLINED)
+        if (only) {
+            Note("This is the only wallet, so it can’t be removed.")
+        } else {
+            Link("Remove wallet", { model.show(Sheet.REMOVE_WALLET) }, Modifier.padding(top = 6.dp), warn = true)
+        }
+    }
+}
+
+@Composable
+private fun RenameWalletSheet(model: WalletModel, panel: Panel) {
+    val wallet = remember { model.activeWallet } ?: return
+    BottomSheet(model, panel, "Rename wallet", onBack = model::back) {
+        val name = panel.typedName
+        NameField(panel, label = "Wallet name", problem = "Enter a name.".takeIf { name.isEmpty() && panel.tried(NAME) })
+        val save = { if (name.isEmpty()) panel.setTried(NAME) else model.renameWallet(wallet.id, name) }
+        ActionButton("Save name", save, Modifier.padding(top = 14.dp), enabled = !model.saving)
+    }
+}
+
+@Composable
+private fun RemoveWalletSheet(model: WalletModel, panel: Panel) {
+    // Once it is gone, the sheet still shows which one it was.
+    val wallet = remember { model.activeWallet } ?: return
+    val count = wallet.accounts.size
+    val detail = when (count) {
+        0 -> "This removes the wallet from Voyager. It has no accounts. $MONEY_STAYS"
+        1 -> "This removes the wallet and 1 account from Voyager. $MONEY_STAYS"
+        else -> "This removes the wallet and $count accounts from Voyager. $MONEY_STAYS"
+    }
+    BottomSheet(model, panel, "Remove ${wallet.name}?", onBack = model::back) {
+        Note(detail)
+        Answers("Remove wallet", { model.removeWallet(wallet.id) }, model::close, Kind.DANGER, enabled = !model.saving)
+    }
+}
